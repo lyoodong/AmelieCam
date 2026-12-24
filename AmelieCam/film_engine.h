@@ -16,8 +16,11 @@ typedef struct {
 // 저장 사진에 쓰는 고정 그레인 시드. 프리뷰만 프레임마다 바꾼다.
 #define FG_PHOTO_SEED 1u
 
-// .cube 텍스트로 엔진 생성. 형식이 잘못되면 NULL.
-fg_engine *fg_create(const char *cube, size_t length);
+// 효과 버전은 1부터 fg_latest_version()까지 있고, 지난 버전의 결과는 바뀌지 않는다.
+int32_t fg_latest_version(void);
+
+// .cube 텍스트와 효과 버전으로 엔진 생성. 형식이 잘못됐거나 없는 버전이면 NULL.
+fg_engine *fg_create(const char *cube, size_t length, int32_t version);
 void fg_destroy(fg_engine *engine);
 
 // 결과 영역(좌상단 원점). scope=1이면 2.39:1.

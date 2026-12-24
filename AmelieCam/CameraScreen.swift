@@ -6,6 +6,7 @@ struct CameraScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var focusMark: CGPoint?
     @State private var focusID = 0
+    @State private var showsVersions = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,6 +23,11 @@ struct CameraScreen: View {
             case .background: model.deactivate()
             default: break
             }
+        }
+        .sheet(isPresented: $showsVersions) {
+            VersionList(selected: model.shot.version.id, select: { model.select($0) })
+                .presentationDetents([.medium, .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium)) // 프리뷰를 보며 비교한다
         }
         .alert("알림", isPresented: Binding(get: { model.message != nil },
                                           set: { if !$0 { model.message = nil } })) {
@@ -83,6 +89,7 @@ struct CameraScreen: View {
     private var controls: some View {
         VStack(spacing: 12) {
             lookPicker
+            versionButton
             HStack {
                 lastPhoto.frame(maxWidth: .infinity)
                 shutter
@@ -110,6 +117,18 @@ struct CameraScreen: View {
             }
             .padding(.horizontal, 12)
         }
+    }
+
+    /// 지난 버전으로 찍는 중이면 금색으로 알린다.
+    private var versionButton: some View {
+        let version = model.shot.version
+        return Button { showsVersions = true } label: {
+            Text(version.isLatest ? "\(version.name) · 최신" : "\(version.name) · 지난 버전")
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .foregroundStyle(version.isLatest ? .white.opacity(0.75) : Palette.gold)
+                .frame(minWidth: 72, minHeight: 44)
+        }
+        .accessibilityLabel("버전 기록, 현재 \(version.name)")
     }
 
     private var lastPhoto: some View {
@@ -148,6 +167,47 @@ struct CameraScreen: View {
         }
         .disabled(model.isBusy)
         .accessibilityLabel("전면·후면 카메라 전환")
+    }
+}
+
+/// 변경 기록. 고르면 프리뷰와 촬영에 바로 적용된다.
+private struct VersionList: View {
+    let selected: Int
+    let select: (LookVersion) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(LookVersion.all) { version in
+                Button { select(version) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(version.name)
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(Palette.gold)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(version.title).font(.subheadline.weight(.semibold))
+                            Text(version.detail).font(.footnote).foregroundStyle(.secondary)
+                            Text(version.date).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if version.id == selected {
+                            Image(systemName: "checkmark").foregroundStyle(Palette.gold)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(version.id == selected ? .isSelected : [])
+            }
+            .navigationTitle("버전 기록")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("닫기") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 

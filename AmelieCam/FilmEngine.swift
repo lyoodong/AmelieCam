@@ -25,9 +25,9 @@ struct Pixels {
 final class FilmEngine: @unchecked Sendable {
     private let handle: OpaquePointer
 
-    init?(cube: Data) {
+    init?(cube: Data, version: LookVersion) {
         let created = cube.withUnsafeBytes { raw in
-            fg_create(raw.bindMemory(to: CChar.self).baseAddress, raw.count)
+            fg_create(raw.bindMemory(to: CChar.self).baseAddress, raw.count, Int32(version.id))
         }
         guard let engine = created else { return nil }
         handle = engine

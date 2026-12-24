@@ -7,7 +7,7 @@ static fg_engine *engine;
 static fg_rect crop;
 
 int tester_load(const char *cube, int length) {
-    fg_engine *next = fg_create(cube, (size_t)length);
+    fg_engine *next = fg_create(cube, (size_t)length, fg_latest_version());
     if (!next) return 0;
     fg_destroy(engine);
     engine = next;

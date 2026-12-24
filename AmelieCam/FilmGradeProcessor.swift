@@ -11,16 +11,28 @@ final class FilmGradeProcessor: @unchecked Sendable {
     }
 
     private static let previewLongEdge: CGFloat = 1080
-    private let engines: [Look: FilmEngine]
+    private let lock = NSLock()
+    private var engines: [String: FilmEngine] = [:]
     private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
     private let context = CIContext(options: [
         .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!,
         .cacheIntermediates: false
     ])
 
-    /// 모든 룩의 엔진이 들어 있어야 한다.
-    init(engines: [Look: FilmEngine]) {
-        self.engines = engines
+    /// 버전과 룩에 맞는 엔진. 처음 쓸 때 LUT를 읽어 만들고 계속 재사용한다.
+    private func engine(for shot: ShotSettings) -> FilmEngine {
+        let lut = shot.version.lutName(for: shot.look)
+        let key = "\(lut) \(shot.version.id)"
+        lock.lock()
+        defer { lock.unlock() }
+        if let engine = engines[key] { return engine }
+        // 앱에 포함된 필수 자원이므로 없으면 빌드 구성 오류다.
+        guard let url = Bundle.main.url(forResource: lut, withExtension: "cube"),
+              let cube = try? Data(contentsOf: url), let engine = FilmEngine(cube: cube, version: shot.version) else {
+            fatalError("\(lut).cube를 읽을 수 없습니다")
+        }
+        engines[key] = engine
+        return engine
     }
 
     /// `seed`를 프레임마다 바꾸면 그레인이 움직인다.
@@ -28,7 +40,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         let scale = min(1, Self.previewLongEdge / max(image.extent.width, image.extent.height))
         let source = pixels(from: image, scale: scale)
         let crop = FilmEngine.crop(width: source.width, height: source.height)
-        guard let result = engines[shot.look]?.render(source, crop: crop, seed: seed)?.makeImage(colorSpace: colorSpace) else {
+        guard let result = engine(for: shot).render(source, crop: crop, seed: seed)?.makeImage(colorSpace: colorSpace) else {
             return nil
         }
         let width = CGFloat(source.width), height = CGFloat(source.height)
@@ -42,7 +54,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         guard let input = CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         let source = pixels(from: input, scale: 1)
         let crop = FilmEngine.crop(width: source.width, height: source.height)
-        guard let graded = engines[shot.look]?.render(source, crop: crop, seed: FG_PHOTO_SEED)?
+        guard let graded = engine(for: shot).render(source, crop: crop, seed: FG_PHOTO_SEED)?
             .makeImage(colorSpace: colorSpace) else {
             return nil
         }

@@ -25,16 +25,7 @@ final class CameraModel: ObservableObject {
     private var isActive = false
 
     init() {
-        // 앱에 포함된 필수 자원이므로 없으면 빌드 구성 오류다.
-        var engines: [Look: FilmEngine] = [:]
-        for look in Look.allCases {
-            guard let url = Bundle.main.url(forResource: look.rawValue, withExtension: "cube"),
-                  let cube = try? Data(contentsOf: url), let engine = FilmEngine(cube: cube) else {
-                fatalError("\(look.rawValue).cube를 읽을 수 없습니다")
-            }
-            engines[look] = engine
-        }
-        let processor = FilmGradeProcessor(engines: engines)
+        let processor = FilmGradeProcessor()
         let preview = PreviewView()
         self.processor = processor
         self.preview = preview
@@ -104,6 +95,11 @@ final class CameraModel: ObservableObject {
 
     func select(_ look: Look) {
         shot.look = look
+        settings.set(shot: shot)
+    }
+
+    func select(_ version: LookVersion) {
+        shot.version = version
         settings.set(shot: shot)
     }
 

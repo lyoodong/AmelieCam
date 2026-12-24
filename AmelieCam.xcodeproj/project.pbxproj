@@ -9,11 +9,19 @@
 		A3E11E000000000000000030 /* ChungkingExpress.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000020; };
 		A3E11E000000000000000031 /* CallMeByYourName.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000021; };
 		A3E11E000000000000000032 /* LaLaLand.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000022; };
+		A3E11E000000000000000053 /* LaLaLand_v1.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000043; };
+		A3E11E000000000000000052 /* CallMeByYourName_v2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000042; };
+		A3E11E000000000000000051 /* CallMeByYourName_v1.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000041; };
+		A3E11E000000000000000050 /* ChungkingExpress_v1.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000040; };
 		A3E11E000000000000000004 /* AmelieCam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AmelieCam.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3E11E000000000000000007 /* Amelie.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000020 /* ChungkingExpress.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = ChungkingExpress.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000021 /* CallMeByYourName.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = CallMeByYourName.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000022 /* LaLaLand.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = LaLaLand.cube; sourceTree = "<group>"; };
+		A3E11E000000000000000043 /* LaLaLand_v1.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = LaLaLand_v1.cube; sourceTree = "<group>"; };
+		A3E11E000000000000000042 /* CallMeByYourName_v2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = CallMeByYourName_v2.cube; sourceTree = "<group>"; };
+		A3E11E000000000000000041 /* CallMeByYourName_v1.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = CallMeByYourName_v1.cube; sourceTree = "<group>"; };
+		A3E11E000000000000000040 /* ChungkingExpress_v1.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = ChungkingExpress_v1.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000005 /* AmelieCam */ = {isa = PBXFileSystemSynchronizedRootGroup; path = AmelieCam; sourceTree = "<group>"; };
 		A3E11E000000000000000002 = {
 			isa = PBXGroup;
@@ -31,6 +39,10 @@
 				A3E11E000000000000000020,
 				A3E11E000000000000000021,
 				A3E11E000000000000000022,
+				A3E11E000000000000000040,
+				A3E11E000000000000000041,
+				A3E11E000000000000000042,
+				A3E11E000000000000000043,
 			);
 			path = LUT;
 			sourceTree = "<group>";
@@ -108,6 +120,10 @@
 				A3E11E000000000000000030,
 				A3E11E000000000000000031,
 				A3E11E000000000000000032,
+				A3E11E000000000000000050,
+				A3E11E000000000000000051,
+				A3E11E000000000000000052,
+				A3E11E000000000000000053,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
