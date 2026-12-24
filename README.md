@@ -7,3 +7,4 @@
 - 색 조정: `Tools/make_lut.py` 수정 후 `python3 Tools/make_lut.py LUT/Amelie.cube preview.png`
 - LUT 교체: sRGB/Rec.709 입출력용 `.cube`(최대 64³)로 `LUT/Amelie.cube`를 덮어쓰기
 - 그레인·블룸·할레이션 강도: `AmelieCam/FilmGradeProcessor.swift`
+- 그레이딩 시험(맥): `bash Tools/grade.sh 사진.heic` → 앱과 같은 소스로 처리한 `사진_amelie.heic` 생성, 4:3 전체는 `--full`
