@@ -54,6 +54,7 @@ __LUTS__
 const WASM = "__WASM__";
 const $ = id => document.getElementById(id);
 const P3 = { colorSpace: 'display-p3' };
+const PHOTO_SEED = 1; // film_engine.h의 FG_PHOTO_SEED와 같아야 한다
 let engine, source, name = '예시', scope = 1, crop, request = 0;
 
 const say = (text, error = false) => { $('status').textContent = text; $('status').className = error ? 'error' : ''; };
@@ -81,7 +82,7 @@ function show(canvas, pixels, width, height) {
 
 function grade(input, wide) {
   const pointer = copyIn(input.data);
-  const output = engine.tester_render(pointer, input.width, input.height, wide);
+  const output = engine.tester_render(pointer, input.width, input.height, wide, PHOTO_SEED);
   engine.free(pointer);
   if (!output) throw new Error('이 사진은 처리할 수 없습니다. 더 작은 사진으로 시도해 주세요.');
   const y = engine.tester_crop_y(), height = engine.tester_crop_height();

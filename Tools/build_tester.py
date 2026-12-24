@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""film_engine.c와 LUT를 담은 GradeTester.html을 만든다.
+"""film_engine.c와 LUT를 담은 GradeTester.html(사진 시험)과 WebCamera.html(웹 카메라)을 만든다.
 
 사용법: python3 Tools/build_tester.py [zig 실행 파일 경로]
 엔진이나 LUT를 바꾼 뒤 다시 실행한다. Zig(https://ziglang.org)가 필요하다.
@@ -22,11 +22,12 @@ with tempfile.TemporaryDirectory() as folder:
                     *(f"-Wl,--export={name}" for name in exports)], check=True)
     encoded = base64.b64encode(wasm.read_bytes()).decode()
 
-page = (root / "Tools/tester/template.html").read_text(encoding="utf-8")
 looks = {"Amelie": "아멜리에", "ChungkingExpress": "중경삼림",
          "CallMeByYourName": "콜 미 바이 유어 네임", "LaLaLand": "라라랜드"}
 luts = "\n".join(f'<script type="text/plain" data-look="{label}">'
                  + (root / f"LUT/{name}.cube").read_text(encoding="utf-8") + "</script>"
                  for name, label in looks.items())
-page = page.replace("__WASM__", encoded).replace("__LUTS__", luts)
-(root / "GradeTester.html").write_text(page, encoding="utf-8", newline="\n")
+for template, output in {"template.html": "GradeTester.html", "camera.html": "WebCamera.html"}.items():
+    page = (root / "Tools/tester" / template).read_text(encoding="utf-8")
+    page = page.replace("__WASM__", encoded).replace("__LUTS__", luts)
+    (root / output).write_text(page, encoding="utf-8", newline="\n")

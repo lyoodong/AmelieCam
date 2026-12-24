@@ -15,11 +15,11 @@ int tester_load(const char *cube, int length) {
 }
 
 // 결과 픽셀 포인터를 반환한다. 호출자가 free로 해제한다.
-uint8_t *tester_render(const uint8_t *src, int width, int height, int scope) {
+uint8_t *tester_render(const uint8_t *src, int width, int height, int scope, unsigned seed) {
     crop = fg_crop(width, height, scope, 0);
     uint8_t *dst = malloc((size_t)crop.width * (size_t)crop.height * 4);
     if (!dst) return NULL;
-    fg_job *job = fg_job_create(engine, src, width, height, crop, dst, FG_PHOTO_SEED);
+    fg_job *job = fg_job_create(engine, src, width, height, crop, dst, seed);
     if (!job) {
         free(dst);
         return NULL;
