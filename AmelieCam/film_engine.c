@@ -8,12 +8,19 @@
 
 enum { DEC_N = 1024, ENC_N = 4096, NOISE_N = 512, PASS_COUNT = 6 };
 
+// 영화 조명 느낌의 강도. 일상 사진으로 단계별 비교해 정한 값이다.
+static const float TONE_DEPTH = 0.075f;     // 중간톤을 누르는 최대 폭(sRGB 값)
+static const float TONE_SHOULDER = 0.035f;  // 흰색을 낮춰 밝은 곳을 부드럽게 넘기는 폭
+static const float VIGNETTE = 0.40f;        // 모서리에서 줄어드는 빛의 비율
+static const float NIGHT_HALATION = 4.0f;   // 어두운 곳의 작은 광원 주변에 더하는 할레이션 배율
+
 struct fg_engine {
     int32_t n;
     float *lut; // RGB, R이 가장 빠르게 변함
     float dec8[256];
     float dec[DEC_N + 2];
     float enc[ENC_N + 2];
+    float tone[ENC_N + 2]; // 선형 휘도에 곱할 배율. 제곱근 간격
     float noise[NOISE_N * NOISE_N];
 };
 
@@ -195,6 +202,14 @@ fg_engine *fg_create(const char *cube, size_t length) {
     }
     e->dec[DEC_N + 1] = e->dec[DEC_N];
     e->enc[ENC_N + 1] = e->enc[ENC_N];
+    for (int i = 0; i <= ENC_N; i++) {
+        // 중간톤(0.4 부근)을 가장 많이 누르고, 깊은 그림자는 지키고, 밝은 쪽 끝은 완만하게 눕힌다.
+        double root = (double)(i ? i : 1) / ENC_N, v = srgb_encode(root * root);
+        double curved = v - TONE_DEPTH * 28.935185 * v * v * (1 - v) * (1 - v) * (1 - v)
+            - TONE_SHOULDER * v * v * v * v;
+        e->tone[i] = (float)(srgb_decode(curved) / (root * root));
+    }
+    e->tone[ENC_N + 1] = e->tone[ENC_N];
 
     uint32_t state = 0x9E3779B9u;
     for (int i = 0; i < NOISE_N * NOISE_N; i++) {
@@ -413,6 +428,8 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
     const float *k = j->kernels[0];
     float *rows = scratch((size_t)span * 3), *soft = scratch((size_t)w * 3);
     const float *halation = plane(j, 2), *bloom = plane(j, 4);
+    const float half_w = (float)w * 0.5f, half_h = (float)j->crop.height * 0.5f;
+    const float corner = 1 / (half_w * half_w + half_h * half_h);
 
     for (int32_t row = first; row < last; row++) {
         const int32_t y = j->crop.y + row;
@@ -432,6 +449,7 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
             for (int32_t x = 0; x < w * 3; x++) soft[x] += k[i] * shifted[x];
         }
 
+        const float vy = (float)row + 0.5f - half_h;
         const float gy = glow_position(j, y, j->gh);
         const int32_t gy0 = (int32_t)gy, gy1 = clampi(gy0 + 1, 0, j->gh - 1);
         const float gfy = gy - (float)gy0;
@@ -444,9 +462,15 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
 
         for (int32_t cx = 0; cx < w; cx++, out += 4) {
             const int32_t x = j->crop.x + cx;
-            const float *s = soft + cx * 3;
+            float *s = soft + cx * 3;
 
-            // 2. LUT: 선형 P3 → sRGB 인코딩 → LUT → 선형 P3
+            // 2. 명암과 비네팅: 색은 유지하고 빛의 양만 줄인다.
+            const float luma = clamp01(0.2289746f * s[0] + 0.6917385f * s[1] + 0.0792869f * s[2]);
+            const float vx = (float)cx + 0.5f - half_w, distance = (vx * vx + vy * vy) * corner;
+            const float light = table(e->tone, __builtin_sqrtf(luma) * ENC_N) * (1 - VIGNETTE * distance * distance);
+            for (int c = 0; c < 3; c++) s[c] *= light;
+
+            // 3. LUT: 선형 P3 → sRGB 인코딩 → LUT → 선형 P3
             float in[3] = {
                 encode(e, 1.2249401f * s[0] - 0.2249404f * s[1]),
                 encode(e, -0.0420569f * s[0] + 1.0420571f * s[1]),
@@ -461,15 +485,17 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
                 0.0170827f * lr + 0.0723974f * lg + 0.9105199f * lb
             };
 
-            // 3. 넓은 금빛 블룸 + 좁은 붉은 할레이션 (스크린)
+            // 4. 넓은 금빛 블룸 + 좁은 붉은 할레이션 (스크린)
             const float gx = glow_position(j, x, j->gw);
             const int32_t gx0 = (int32_t)gx, gx1 = clampi(gx0 + 1, 0, j->gw - 1);
             const float gfx = gx - (float)gx0;
             const float wide = bilinear(bloom + (size_t)gy0 * j->gw, bloom + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
             const float tight = bilinear(halation + (size_t)gy0 * j->gw, halation + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
+            // 주변이 어두울수록(블룸이 약할수록) 붉은 번짐을 키운다. 하늘이나 흰 접시에는 거의 영향이 없다.
+            const float halo = tight * (1 + NIGHT_HALATION * (1 - wide) * (1 - wide));
             static const float wide_tint[3] = {0.16f, 0.13f, 0.07f}, tight_tint[3] = {0.30f, 0.06f, 0.01f};
 
-            // 4. 유기적 그레인 (감마 공간 소프트라이트)
+            // 5. 유기적 그레인 (감마 공간 소프트라이트)
             const float nx = (float)x * j->grain_step;
             const int32_t nx0 = (int32_t)nx;
             const float noise = bilinear(n0, n1, (nx0 + (int32_t)j->noise_x) & mask,
@@ -477,7 +503,7 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
             const float grain = 0.5f + 0.35f * noise;
 
             for (int c = 0; c < 3; c++) {
-                float dark = (1 - base[c]) * (1 - wide * wide_tint[c]) * (1 - tight * tight_tint[c]);
+                float dark = (1 - base[c]) * (1 - wide * wide_tint[c]) * (1 - clamp01(halo * tight_tint[c]));
                 float v = soft_light(encode(e, 1 - dark), grain);
                 out[c] = (uint8_t)(clamp01(v) * 255.0f + 0.5f);
             }
