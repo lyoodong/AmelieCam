@@ -10,7 +10,7 @@ final class CameraModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var thumbnail: UIImage?
     @Published private(set) var iconAngle: Double = 0
-    @Published private(set) var framing: Framing = .scope
+    @Published private(set) var shot = ShotSettings()
     @Published var message: String?
 
     let preview: PreviewView
@@ -26,11 +26,15 @@ final class CameraModel: ObservableObject {
 
     init() {
         // 앱에 포함된 필수 자원이므로 없으면 빌드 구성 오류다.
-        guard let url = Bundle.main.url(forResource: "Amelie", withExtension: "cube"),
-              let cube = try? Data(contentsOf: url), let engine = FilmEngine(cube: cube) else {
-            fatalError("Amelie.cube를 읽을 수 없습니다")
+        var engines: [Look: FilmEngine] = [:]
+        for look in Look.allCases {
+            guard let url = Bundle.main.url(forResource: look.rawValue, withExtension: "cube"),
+                  let cube = try? Data(contentsOf: url), let engine = FilmEngine(cube: cube) else {
+                fatalError("\(look.rawValue).cube를 읽을 수 없습니다")
+            }
+            engines[look] = engine
         }
-        let processor = FilmGradeProcessor(engine: engine)
+        let processor = FilmGradeProcessor(engines: engines)
         let preview = PreviewView()
         self.processor = processor
         self.preview = preview
@@ -41,7 +45,7 @@ final class CameraModel: ObservableObject {
         service.onFrame = { [weak preview] image in
             seed &+= 1
             let current = settings.get()
-            guard let frame = processor.preview(image, framing: current.framing, sideways: current.sideways,
+            guard let frame = processor.preview(image, shot: current.shot, sideways: current.sideways,
                                                 seed: seed) else { return }
             DispatchQueue.main.async { preview?.show(frame) }
         }
@@ -49,9 +53,9 @@ final class CameraModel: ObservableObject {
             DispatchQueue.main.async { self?.isBusy = false }
         }
         let photoQueue = self.photoQueue
-        service.onPhoto = { [weak self] result, framing in
+        service.onPhoto = { [weak self] result, shot in
             photoQueue.async {
-                let outcome = Self.develop(result, framing: framing, processor: processor)
+                let outcome = Self.develop(result, shot: shot, processor: processor)
                 DispatchQueue.main.async { self?.finish(outcome) }
             }
         }
@@ -82,7 +86,7 @@ final class CameraModel: ObservableObject {
     func shoot() {
         guard status == .ready, !isBusy else { return }
         isBusy = true
-        service.capture(framing: framing, rotationAngle: captureAngle)
+        service.capture(shot: shot, rotationAngle: captureAngle)
     }
 
     func switchCamera() {
@@ -101,8 +105,13 @@ final class CameraModel: ObservableObject {
     }
 
     func toggleFraming() {
-        framing = framing.next
-        settings.set(framing: framing)
+        shot.framing = shot.framing.next
+        settings.set(shot: shot)
+    }
+
+    func select(_ look: Look) {
+        shot.look = look
+        settings.set(shot: shot)
     }
 
     /// 초점을 맞췄으면 true. 레터박스를 누르면 false.
@@ -160,11 +169,11 @@ final class CameraModel: ObservableObject {
     }
 
     /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장.
-    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, framing: Framing,
+    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, shot: ShotSettings,
                                             processor: FilmGradeProcessor) -> Result<CGImage?, DevelopError> {
         guard case .success(let photo) = result else { return .failure(.capture) }
         guard let data = photo.fileDataRepresentation(),
-              let output = processor.encodePhoto(data, metadata: photo.metadata, framing: framing) else {
+              let output = processor.encodePhoto(data, metadata: photo.metadata, shot: shot) else {
             return .failure(.process)
         }
 

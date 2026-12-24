@@ -6,7 +6,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     enum CaptureError: Error { case cameraUnavailable }
 
     var onFrame: ((CIImage) -> Void)?
-    var onPhoto: ((Result<AVCapturePhoto, Error>, Framing) -> Void)?
+    var onPhoto: ((Result<AVCapturePhoto, Error>, ShotSettings) -> Void)?
     var onCaptureFinished: (() -> Void)?
 
     private let session = AVCaptureSession()
@@ -16,7 +16,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private let videoQueue = DispatchQueue(label: "camera.video", qos: .userInteractive)
     private var input: AVCaptureDeviceInput?
     private var outputsReady = false
-    private var pendingFraming: Framing = .scope
+    private var pendingShot = ShotSettings()
 
     func start(completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
         sessionQueue.async { [self] in
@@ -48,17 +48,17 @@ final class CaptureService: NSObject, @unchecked Sendable {
         }
     }
 
-    func capture(framing: Framing, rotationAngle: CGFloat) {
+    func capture(shot: ShotSettings, rotationAngle: CGFloat) {
         sessionQueue.async { [self] in
             guard session.isRunning, let connection = photoOutput.connection(with: .video), connection.isActive else {
-                onPhoto?(.failure(CaptureError.cameraUnavailable), framing)
+                onPhoto?(.failure(CaptureError.cameraUnavailable), shot)
                 onCaptureFinished?()
                 return
             }
             if connection.isVideoRotationAngleSupported(rotationAngle) {
                 connection.videoRotationAngle = rotationAngle
             }
-            pendingFraming = framing
+            pendingShot = shot
 
             let settings = photoOutput.availablePhotoCodecTypes.contains(.hevc)
                 ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
@@ -182,9 +182,9 @@ extension CaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
 extension CaptureService: AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         if let error {
-            onPhoto?(.failure(error), pendingFraming)
+            onPhoto?(.failure(error), pendingShot)
         } else {
-            onPhoto?(.success(photo), pendingFraming)
+            onPhoto?(.success(photo), pendingShot)
         }
     }
 

@@ -81,14 +81,15 @@ struct CameraScreen: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 12) {
+            lookPicker
             Button(action: model.toggleFraming) {
-                Text(model.framing.rawValue)
+                Text(model.shot.framing.rawValue)
                     .font(.footnote.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Palette.gold)
                     .frame(minWidth: 72, minHeight: 44)
             }
-            .accessibilityLabel("화면 비율 \(model.framing.rawValue)")
+            .accessibilityLabel("화면 비율 \(model.shot.framing.rawValue)")
 
             HStack {
                 lastPhoto.frame(maxWidth: .infinity)
@@ -98,6 +99,25 @@ struct CameraScreen: View {
         }
         .padding(.bottom, 24)
         .disabled(model.status != .ready)
+    }
+
+    private var lookPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(Look.allCases) { look in
+                    let selected = model.shot.look == look
+                    Button { model.select(look) } label: {
+                        Text(look.title)
+                            .font(.footnote.weight(selected ? .bold : .regular))
+                            .foregroundStyle(selected ? Palette.gold : .white.opacity(0.75))
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 12)
+        }
     }
 
     private var lastPhoto: some View {

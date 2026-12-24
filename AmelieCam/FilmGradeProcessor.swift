@@ -11,23 +11,24 @@ final class FilmGradeProcessor: @unchecked Sendable {
     }
 
     private static let previewLongEdge: CGFloat = 1080
-    private let engine: FilmEngine
+    private let engines: [Look: FilmEngine]
     private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
     private let context = CIContext(options: [
         .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!,
         .cacheIntermediates: false
     ])
 
-    init(engine: FilmEngine) {
-        self.engine = engine
+    /// 모든 룩의 엔진이 들어 있어야 한다.
+    init(engines: [Look: FilmEngine]) {
+        self.engines = engines
     }
 
     /// `seed`를 프레임마다 바꾸면 그레인이 움직인다.
-    func preview(_ image: CIImage, framing: Framing, sideways: Bool, seed: UInt32) -> Preview? {
+    func preview(_ image: CIImage, shot: ShotSettings, sideways: Bool, seed: UInt32) -> Preview? {
         let scale = min(1, Self.previewLongEdge / max(image.extent.width, image.extent.height))
         let source = pixels(from: image, scale: scale)
-        let crop = FilmEngine.crop(width: source.width, height: source.height, framing: framing, sideways: sideways)
-        guard let result = engine.render(source, crop: crop, seed: seed)?.makeImage(colorSpace: colorSpace) else {
+        let crop = FilmEngine.crop(width: source.width, height: source.height, framing: shot.framing, sideways: sideways)
+        guard let result = engines[shot.look]?.render(source, crop: crop, seed: seed)?.makeImage(colorSpace: colorSpace) else {
             return nil
         }
         let width = CGFloat(source.width), height = CGFloat(source.height)
@@ -37,11 +38,12 @@ final class FilmGradeProcessor: @unchecked Sendable {
     }
 
     /// 룩을 적용하고 크롭해 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
-    func encodePhoto(_ photoData: Data, metadata: [String: Any], framing: Framing) -> (data: Data, thumbnail: CGImage?)? {
+    func encodePhoto(_ photoData: Data, metadata: [String: Any], shot: ShotSettings) -> (data: Data, thumbnail: CGImage?)? {
         guard let input = CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         let source = pixels(from: input, scale: 1)
-        let crop = FilmEngine.crop(width: source.width, height: source.height, framing: framing, sideways: false)
-        guard let graded = engine.render(source, crop: crop, seed: FG_PHOTO_SEED)?.makeImage(colorSpace: colorSpace) else {
+        let crop = FilmEngine.crop(width: source.width, height: source.height, framing: shot.framing, sideways: false)
+        guard let graded = engines[shot.look]?.render(source, crop: crop, seed: FG_PHOTO_SEED)?
+            .makeImage(colorSpace: colorSpace) else {
             return nil
         }
 

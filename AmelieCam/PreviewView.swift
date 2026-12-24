@@ -4,13 +4,13 @@ import UIKit
 /// 메인 스레드가 바꾸고 비디오 큐가 읽는 프리뷰 설정.
 final class PreviewSettings: @unchecked Sendable {
     private let lock = NSLock()
-    private var framing: Framing = .scope
+    private var shot = ShotSettings()
     private var sideways = false
 
-    func set(framing: Framing) {
+    func set(shot: ShotSettings) {
         lock.lock()
         defer { lock.unlock() }
-        self.framing = framing
+        self.shot = shot
     }
 
     func set(sideways: Bool) {
@@ -19,10 +19,10 @@ final class PreviewSettings: @unchecked Sendable {
         self.sideways = sideways
     }
 
-    func get() -> (framing: Framing, sideways: Bool) {
+    func get() -> (shot: ShotSettings, sideways: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        return (framing, sideways)
+        return (shot, sideways)
     }
 }
 
