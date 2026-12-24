@@ -12,7 +12,6 @@ enum { DEC_N = 1024, ENC_N = 4096, NOISE_N = 512, PASS_COUNT = 6 };
 static const float TONE_DEPTH = 0.075f;     // 중간톤을 누르는 최대 폭(sRGB 값)
 static const float TONE_SHOULDER = 0.035f;  // 흰색을 낮춰 밝은 곳을 부드럽게 넘기는 폭
 static const float VIGNETTE = 0.40f;        // 모서리에서 줄어드는 빛의 비율
-static const float NIGHT_HALATION = 4.0f;   // 어두운 곳의 작은 광원 주변에 더하는 할레이션 배율
 
 struct fg_engine {
     int32_t n;
@@ -491,8 +490,6 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
             const float gfx = gx - (float)gx0;
             const float wide = bilinear(bloom + (size_t)gy0 * j->gw, bloom + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
             const float tight = bilinear(halation + (size_t)gy0 * j->gw, halation + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
-            // 주변이 어두울수록(블룸이 약할수록) 붉은 번짐을 키운다. 하늘이나 흰 접시에는 거의 영향이 없다.
-            const float halo = tight * (1 + NIGHT_HALATION * (1 - wide) * (1 - wide));
             static const float wide_tint[3] = {0.16f, 0.13f, 0.07f}, tight_tint[3] = {0.30f, 0.06f, 0.01f};
 
             // 5. 유기적 그레인 (감마 공간 소프트라이트)
@@ -503,7 +500,7 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
             const float grain = 0.5f + 0.35f * noise;
 
             for (int c = 0; c < 3; c++) {
-                float dark = (1 - base[c]) * (1 - wide * wide_tint[c]) * (1 - clamp01(halo * tight_tint[c]));
+                float dark = (1 - base[c]) * (1 - wide * wide_tint[c]) * (1 - tight * tight_tint[c]);
                 float v = soft_light(encode(e, 1 - dark), grain);
                 out[c] = (uint8_t)(clamp01(v) * 255.0f + 0.5f);
             }
