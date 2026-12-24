@@ -16,6 +16,7 @@ final class CameraModel: ObservableObject {
     let preview: PreviewView
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
+    private let settings = PreviewSettings()
     private let photoQueue = DispatchQueue(label: "camera.photo", qos: .userInitiated)
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
@@ -24,20 +25,25 @@ final class CameraModel: ObservableObject {
     private var isActive = false
 
     init() {
-        // 둘 다 앱에 포함된 필수 자원이므로 없으면 빌드 구성 오류다.
-        guard let device = MTLCreateSystemDefaultDevice() else { fatalError("Metal을 사용할 수 없습니다") }
+        // 앱에 포함된 필수 자원이므로 없으면 빌드 구성 오류다.
         guard let url = Bundle.main.url(forResource: "Amelie", withExtension: "cube"),
-              let lut = try? CubeLUT(url: url) else { fatalError("Amelie.cube를 읽을 수 없습니다") }
-
-        let processor = FilmGradeProcessor(device: device, lut: lut)
-        let frames = FrameBox()
-        let preview = PreviewView(device: device, processor: processor, frames: frames)
+              let cube = try? Data(contentsOf: url), let engine = FilmEngine(cube: cube) else {
+            fatalError("Amelie.cube를 읽을 수 없습니다")
+        }
+        let processor = FilmGradeProcessor(engine: engine)
+        let preview = PreviewView()
         self.processor = processor
         self.preview = preview
+        let settings = self.settings
 
+        // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
+        var seed: UInt32 = 0
         service.onFrame = { [weak preview] image in
-            guard frames.put(image) else { return }
-            DispatchQueue.main.async { preview?.draw() }
+            seed &+= 1
+            let current = settings.get()
+            guard let frame = processor.preview(image, framing: current.framing, sideways: current.sideways,
+                                                seed: seed) else { return }
+            DispatchQueue.main.async { preview?.show(frame) }
         }
         service.onCaptureFinished = { [weak self] in
             DispatchQueue.main.async { self?.isBusy = false }
@@ -96,7 +102,7 @@ final class CameraModel: ObservableObject {
 
     func toggleFraming() {
         framing = framing.next
-        preview.framing = framing
+        settings.set(framing: framing)
     }
 
     /// 초점을 맞췄으면 true. 레터박스를 누르면 false.
@@ -132,7 +138,7 @@ final class CameraModel: ObservableObject {
 
     private func rotationChanged(_ angle: CGFloat, isFront: Bool) {
         captureAngle = angle
-        preview.sideways = angle == 0 || angle == 180
+        settings.set(sideways: angle == 0 || angle == 180)
         // 화면은 세로 고정이므로 아이콘만 중력 방향으로 돌린다. (270° → -180°)
         iconAngle = Double(isFront ? angle - 90 : 90 - angle)
     }

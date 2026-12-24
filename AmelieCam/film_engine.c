@@ -1,0 +1,487 @@
+#include "film_engine.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+// arm64의 곱셈-덧셈 융합은 반올림을 바꾸므로 끈다. 기기 간 일치의 전제 조건.
+#pragma STDC FP_CONTRACT OFF
+
+enum { DEC_N = 1024, ENC_N = 4096, NOISE_N = 512, PASS_COUNT = 6 };
+
+struct fg_engine {
+    int32_t n;
+    float *lut; // RGB, R이 가장 빠르게 변함
+    float dec8[256];
+    float dec[DEC_N + 2];
+    float enc[ENC_N + 2];
+    float noise[NOISE_N * NOISE_N];
+};
+
+struct fg_job {
+    const fg_engine *engine;
+    const uint8_t *src;
+    uint8_t *dst;
+    int32_t width, height;
+    fg_rect crop;
+    int32_t factor, gw, gh; // 글로우용 축소 배율과 크기
+    float *glow;            // 5면: 하이라이트, 할레이션 임시/결과, 블룸 임시/결과
+    float *kernels[3];      // 샤프닝 완화, 할레이션, 블룸
+    int32_t radii[3];
+    float grain_step;
+    uint32_t noise_x, noise_y;
+};
+
+// ---- 표준 수학 라이브러리는 플랫폼마다 결과가 달라 직접 계산한다 ----
+
+static double fg_exp(double x) {
+    int32_t halvings = 0;
+    while (x > 0.5 || x < -0.5) {
+        x *= 0.5;
+        halvings++;
+    }
+    double term = 1, sum = 1;
+    for (int i = 1; i < 18; i++) {
+        term *= x / i;
+        sum += term;
+    }
+    while (halvings-- > 0) sum *= sum;
+    return sum;
+}
+
+static double fg_log(double x) {
+    double shift = 0;
+    const double ln2 = 0.69314718055994530942;
+    while (x < 0.75) {
+        x *= 2;
+        shift -= ln2;
+    }
+    while (x > 1.5) {
+        x *= 0.5;
+        shift += ln2;
+    }
+    double t = (x - 1) / (x + 1), t2 = t * t, power = t, sum = 0;
+    for (int i = 1; i < 40; i += 2) {
+        sum += power / i;
+        power *= t2;
+    }
+    return shift + 2 * sum;
+}
+
+static double srgb_decode(double v) {
+    return v <= 0.04045 ? v / 12.92 : fg_exp(2.4 * fg_log((v + 0.055) / 1.055));
+}
+
+static double srgb_encode(double v) {
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * fg_exp(fg_log(v) / 2.4) - 0.055;
+}
+
+static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static inline float table(const float *values, float position) {
+    int32_t i = (int32_t)position;
+    float f = position - (float)i;
+    return values[i] + (values[i + 1] - values[i]) * f;
+}
+
+static inline float decode(const fg_engine *e, float v) { return table(e->dec, clamp01(v) * DEC_N); }
+// 어두운 쪽 정밀도를 위해 제곱근 간격 표를 쓴다. sqrt는 IEEE 754가 결과를 고정한다.
+static inline float encode(const fg_engine *e, float v) {
+    return table(e->enc, __builtin_sqrtf(clamp01(v)) * ENC_N);
+}
+
+// ---- .cube ----
+
+static const char *skip_space(const char *p, const char *end) {
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r')) p++;
+    return p;
+}
+
+// 소수·지수 표기를 읽는다. 실패하면 NULL.
+static const char *read_number(const char *p, const char *end, double *out) {
+    p = skip_space(p, end);
+    int negative = 0, digits = 0, exponent = 0, seen_point = 0;
+    if (p < end && (*p == '-' || *p == '+')) negative = *p++ == '-';
+    double mantissa = 0;
+    for (; p < end; p++) {
+        if (*p == '.' && !seen_point) {
+            seen_point = 1;
+        } else if (*p >= '0' && *p <= '9') {
+            digits++;
+            if (mantissa < 1e14) {
+                mantissa = mantissa * 10 + (*p - '0');
+                exponent -= seen_point;
+            } else {
+                exponent += !seen_point;
+            }
+        } else {
+            break;
+        }
+    }
+    if (!digits) return NULL;
+    if (p < end && (*p == 'e' || *p == 'E')) {
+        p++;
+        int sign = 1, value = 0, count = 0;
+        if (p < end && (*p == '-' || *p == '+')) sign = *p++ == '-' ? -1 : 1;
+        for (; p < end && *p >= '0' && *p <= '9'; p++, count++) {
+            if (value < 1000) value = value * 10 + (*p - '0');
+        }
+        if (!count) return NULL;
+        exponent += sign * value;
+    }
+    if (p < end && *p != ' ' && *p != '\t' && *p != '\r') return NULL;
+    exponent = clampi(exponent, -40, 40);
+    double scale = 1;
+    for (int i = exponent < 0 ? -exponent : exponent; i > 0; i--) scale *= 10;
+    double value = exponent < 0 ? mantissa / scale : mantissa * scale;
+    *out = negative ? -value : value;
+    return p;
+}
+
+static int read_numbers(const char *p, const char *end, double *out, int count) {
+    for (int i = 0; i < count; i++) {
+        p = read_number(p, end, out + i);
+        if (!p) return 0;
+    }
+    return skip_space(p, end) == end;
+}
+
+static int has_prefix(const char *p, const char *end, const char *word) {
+    size_t n = strlen(word);
+    return (size_t)(end - p) > n && !memcmp(p, word, n) && (p[n] == ' ' || p[n] == '\t');
+}
+
+static int parse_cube(fg_engine *e, const char *p, const char *end) {
+    int32_t total = 0, count = 0;
+    while (p < end) {
+        const char *eol = p;
+        while (eol < end && *eol != '\n') eol++;
+        const char *line = skip_space(p, eol);
+        p = eol < end ? eol + 1 : end;
+        double v[3];
+        if (line == eol || *line == '#' || has_prefix(line, eol, "TITLE")) continue;
+        if (has_prefix(line, eol, "LUT_3D_SIZE")) {
+            if (e->lut || !read_numbers(line + 11, eol, v, 1) || !(v[0] >= 2 && v[0] <= 64)) return 0;
+            e->n = (int32_t)v[0];
+            if ((double)e->n != v[0]) return 0;
+            total = e->n * e->n * e->n;
+            e->lut = malloc((size_t)total * 3 * sizeof(float));
+            if (!e->lut) return 0;
+        } else if (has_prefix(line, eol, "DOMAIN_MIN")) {
+            if (!read_numbers(line + 10, eol, v, 3) || v[0] != 0 || v[1] != 0 || v[2] != 0) return 0;
+        } else if (has_prefix(line, eol, "DOMAIN_MAX")) {
+            if (!read_numbers(line + 10, eol, v, 3) || v[0] != 1 || v[1] != 1 || v[2] != 1) return 0;
+        } else {
+            if (count >= total || !read_numbers(line, eol, v, 3)) return 0;
+            for (int c = 0; c < 3; c++) e->lut[count * 3 + c] = clamp01((float)v[c]);
+            count++;
+        }
+    }
+    return total > 0 && count == total;
+}
+
+fg_engine *fg_create(const char *cube, size_t length) {
+    fg_engine *e = calloc(1, sizeof *e);
+    if (!e) return NULL;
+    if (!parse_cube(e, cube, cube + length)) {
+        fg_destroy(e);
+        return NULL;
+    }
+    for (int i = 0; i < 256; i++) e->dec8[i] = (float)srgb_decode(i / 255.0);
+    for (int i = 0; i <= DEC_N; i++) e->dec[i] = (float)srgb_decode((double)i / DEC_N);
+    for (int i = 0; i <= ENC_N; i++) {
+        double root = (double)i / ENC_N;
+        e->enc[i] = (float)srgb_encode(root * root);
+    }
+    e->dec[DEC_N + 1] = e->dec[DEC_N];
+    e->enc[ENC_N + 1] = e->enc[ENC_N];
+
+    uint32_t state = 0x9E3779B9u;
+    for (int i = 0; i < NOISE_N * NOISE_N; i++) {
+        int32_t sum = 0; // 균등 난수 3개 합 → 종 모양 분포, 평균 0
+        for (int k = 0; k < 3; k++) {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            sum += (int32_t)(state >> 22);
+        }
+        e->noise[i] = ((float)sum - 1534.5f) / 3069.0f;
+    }
+    return e;
+}
+
+void fg_destroy(fg_engine *engine) {
+    if (!engine) return;
+    free(engine->lut);
+    free(engine);
+}
+
+// ---- 구도 ----
+
+fg_rect fg_crop(int32_t width, int32_t height, int32_t scope, int32_t sideways) {
+    fg_rect r = {0, 0, width, height};
+    if (!scope) return r;
+    if (sideways) {
+        r.width = clampi((int32_t)((int64_t)height * 100 / 239), 1, width);
+        r.x = (width - r.width) / 2;
+    } else {
+        r.height = clampi((int32_t)((int64_t)width * 100 / 239), 1, height);
+        r.y = (height - r.height) / 2;
+    }
+    return r;
+}
+
+// ---- 작업 ----
+
+static float *make_kernel(double sigma, int32_t *radius) {
+    int32_t r = sigma > 0.2 ? (int32_t)(sigma * 3) + 1 : 0;
+    float *k = malloc((size_t)(2 * r + 1) * sizeof(float));
+    *radius = r;
+    if (!k) return NULL;
+    double sum = 0;
+    for (int i = -r; i <= r; i++) sum += r ? fg_exp(-i * i / (2 * sigma * sigma)) : 1;
+    for (int i = -r; i <= r; i++) k[i + r] = (float)((r ? fg_exp(-i * i / (2 * sigma * sigma)) : 1) / sum);
+    return k;
+}
+
+fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width, int32_t height,
+                      fg_rect crop, uint8_t *dst, uint32_t seed) {
+    if (!engine || !src || !dst || width < 1 || height < 1 || width > 16384 || height > 16384 ||
+        crop.x < 0 || crop.y < 0 || crop.width < 1 || crop.height < 1 ||
+        crop.x > width - crop.width || crop.y > height - crop.height) return NULL;
+    fg_job *j = calloc(1, sizeof *j);
+    if (!j) return NULL;
+    j->engine = engine;
+    j->src = src;
+    j->dst = dst;
+    j->width = width;
+    j->height = height;
+    j->crop = crop;
+
+    // 반경과 입자 크기는 긴 변에 비례(12MP 긴 변 4032 기준)
+    double scale = (width > height ? width : height) / 4032.0;
+    j->factor = clampi((int32_t)(4 * scale + 0.5), 1, 16);
+    j->gw = (width + j->factor - 1) / j->factor;
+    j->gh = (height + j->factor - 1) / j->factor;
+    j->glow = malloc((size_t)j->gw * (size_t)j->gh * 5 * sizeof(float));
+    j->kernels[0] = make_kernel(0.8 * scale, &j->radii[0]);
+    j->kernels[1] = make_kernel(18 * scale / j->factor, &j->radii[1]);
+    j->kernels[2] = make_kernel(60 * scale / j->factor, &j->radii[2]);
+    double grain = 2.2 * scale;
+    j->grain_step = (float)(1 / (grain > 1 ? grain : 1));
+    uint32_t h = seed * 2654435761u;
+    j->noise_x = h >> 23;
+    j->noise_y = (h >> 14) & (NOISE_N - 1);
+    if (!j->glow || !j->kernels[0] || !j->kernels[1] || !j->kernels[2]) {
+        fg_job_destroy(j);
+        return NULL;
+    }
+    return j;
+}
+
+void fg_job_destroy(fg_job *job) {
+    if (!job) return;
+    free(job->glow);
+    for (int i = 0; i < 3; i++) free(job->kernels[i]);
+    free(job);
+}
+
+int32_t fg_pass_count(void) { return PASS_COUNT; }
+
+int32_t fg_pass_rows(const fg_job *job, int32_t pass) {
+    return pass == PASS_COUNT - 1 ? job->crop.height : job->gh;
+}
+
+static float *plane(const fg_job *j, int32_t index) {
+    return j->glow + (size_t)index * (size_t)j->gw * (size_t)j->gh;
+}
+
+static float *scratch(size_t count) {
+    float *p = malloc(count * sizeof(float));
+    if (!p) abort();
+    return p;
+}
+
+// 선형광 휘도 0.6 이상만 부드럽게 분리해 축소한다.
+static void highlight_rows(const fg_job *j, int32_t first, int32_t last) {
+    const float *dec = j->engine->dec8;
+    int32_t f = j->factor;
+    for (int32_t gy = first; gy < last; gy++) {
+        float *out = plane(j, 0) + (size_t)gy * j->gw;
+        int32_t y1 = clampi((gy + 1) * f, 0, j->height);
+        for (int32_t gx = 0; gx < j->gw; gx++) {
+            int32_t x1 = clampi((gx + 1) * f, 0, j->width), count = 0;
+            float sum = 0;
+            for (int32_t y = gy * f; y < y1; y++) {
+                const uint8_t *p = j->src + ((size_t)y * j->width + gx * f) * 4;
+                for (int32_t x = gx * f; x < x1; x++, p += 4, count++) {
+                    float luma = 0.2126f * dec[p[0]] + 0.7152f * dec[p[1]] + 0.0722f * dec[p[2]];
+                    sum += clamp01((luma - 0.6f) * 2.5f);
+                }
+            }
+            out[gx] = sum / (float)count;
+        }
+    }
+}
+
+static void blur_rows_h(const fg_job *j, int32_t from, int32_t to, int32_t kernel, int32_t first, int32_t last) {
+    int32_t r = j->radii[kernel], w = j->gw;
+    const float *k = j->kernels[kernel];
+    float *line = scratch((size_t)w + 2 * (size_t)r);
+    for (int32_t y = first; y < last; y++) {
+        const float *in = plane(j, from) + (size_t)y * w;
+        float *restrict out = plane(j, to) + (size_t)y * w;
+        for (int32_t x = -r; x < w + r; x++) line[x + r] = in[clampi(x, 0, w - 1)];
+        memset(out, 0, (size_t)w * sizeof(float));
+        for (int32_t i = 0; i <= 2 * r; i++) {
+            const float *restrict shifted = line + i;
+            float weight = k[i];
+            for (int32_t x = 0; x < w; x++) out[x] += weight * shifted[x];
+        }
+    }
+    free(line);
+}
+
+static void blur_rows_v(const fg_job *j, int32_t from, int32_t to, int32_t kernel, int32_t first, int32_t last) {
+    int32_t r = j->radii[kernel], w = j->gw;
+    for (int32_t y = first; y < last; y++) {
+        float *restrict out = plane(j, to) + (size_t)y * w;
+        memset(out, 0, (size_t)w * sizeof(float));
+        for (int32_t i = -r; i <= r; i++) {
+            const float *restrict in = plane(j, from) + (size_t)clampi(y + i, 0, j->gh - 1) * w;
+            float weight = j->kernels[kernel][i + r];
+            for (int32_t x = 0; x < w; x++) out[x] += weight * in[x];
+        }
+    }
+}
+
+static inline void sample_lut(const fg_engine *e, const float in[3], float out[3]) {
+    int32_t i[3], n = e->n;
+    float f[3];
+    for (int c = 0; c < 3; c++) {
+        float p = clamp01(in[c]) * (float)(n - 1);
+        i[c] = (int32_t)p;
+        if (i[c] > n - 2) i[c] = n - 2;
+        f[c] = p - (float)i[c];
+    }
+    const float *base = e->lut + ((size_t)((i[2] * n + i[1]) * n + i[0])) * 3;
+    const float *g1 = base + n * 3, *b1 = base + n * n * 3, *bg1 = b1 + n * 3;
+    for (int c = 0; c < 3; c++) {
+        float a = base[c] + (base[c + 3] - base[c]) * f[0];
+        float b = g1[c] + (g1[c + 3] - g1[c]) * f[0];
+        float d = b1[c] + (b1[c + 3] - b1[c]) * f[0];
+        float h = bg1[c] + (bg1[c + 3] - bg1[c]) * f[0];
+        float low = a + (b - a) * f[1], high = d + (h - d) * f[1];
+        out[c] = low + (high - low) * f[2];
+    }
+}
+
+static inline float soft_light(float base, float top) {
+    if (top <= 0.5f) return base - (1 - 2 * top) * base * (1 - base);
+    float d = base <= 0.25f ? ((16 * base - 12) * base + 4) * base : __builtin_sqrtf(base);
+    return base + (2 * top - 1) * (d - base);
+}
+
+static inline float bilinear(const float *r0, const float *r1, int32_t x0, int32_t x1, float fx, float fy) {
+    float a = r0[x0] + (r0[x1] - r0[x0]) * fx, b = r1[x0] + (r1[x1] - r1[x0]) * fx;
+    return a + (b - a) * fy;
+}
+
+// 축소면에서의 위치. 픽셀 중심 기준, 가장자리는 고정.
+static inline float glow_position(const fg_job *j, int32_t v, int32_t size) {
+    float p = ((float)v + 0.5f) / (float)j->factor - 0.5f;
+    return p < 0 ? 0 : (p > (float)(size - 1) ? (float)(size - 1) : p);
+}
+
+static void final_rows(const fg_job *j, int32_t first, int32_t last) {
+    const fg_engine *e = j->engine;
+    const int32_t r = j->radii[0], w = j->crop.width, span = w + 2 * r, mask = NOISE_N - 1;
+    const float *k = j->kernels[0];
+    float *rows = scratch((size_t)span * 3), *soft = scratch((size_t)w * 3);
+    const float *halation = plane(j, 2), *bloom = plane(j, 4);
+
+    for (int32_t row = first; row < last; row++) {
+        const int32_t y = j->crop.y + row;
+
+        // 1. 디지털 샤프닝 완화 (선형광 가우시안, 세로 → 가로)
+        memset(rows, 0, (size_t)span * 3 * sizeof(float));
+        for (int32_t i = -r; i <= r; i++) {
+            const uint8_t *line = j->src + (size_t)clampi(y + i, 0, j->height - 1) * j->width * 4;
+            for (int32_t x = 0; x < span; x++) {
+                const uint8_t *p = line + clampi(j->crop.x + x - r, 0, j->width - 1) * 4;
+                for (int c = 0; c < 3; c++) rows[x * 3 + c] += k[i + r] * e->dec8[p[c]];
+            }
+        }
+        memset(soft, 0, (size_t)w * 3 * sizeof(float));
+        for (int32_t i = 0; i <= 2 * r; i++) {
+            const float *shifted = rows + i * 3;
+            for (int32_t x = 0; x < w * 3; x++) soft[x] += k[i] * shifted[x];
+        }
+
+        const float gy = glow_position(j, y, j->gh);
+        const int32_t gy0 = (int32_t)gy, gy1 = clampi(gy0 + 1, 0, j->gh - 1);
+        const float gfy = gy - (float)gy0;
+        const float ny = (float)y * j->grain_step;
+        const int32_t ny0 = (int32_t)ny;
+        const float nfy = ny - (float)ny0;
+        const float *n0 = e->noise + (size_t)((ny0 + (int32_t)j->noise_y) & mask) * NOISE_N;
+        const float *n1 = e->noise + (size_t)((ny0 + 1 + (int32_t)j->noise_y) & mask) * NOISE_N;
+        uint8_t *out = j->dst + (size_t)row * w * 4;
+
+        for (int32_t cx = 0; cx < w; cx++, out += 4) {
+            const int32_t x = j->crop.x + cx;
+            const float *s = soft + cx * 3;
+
+            // 2. LUT: 선형 P3 → sRGB 인코딩 → LUT → 선형 P3
+            float in[3] = {
+                encode(e, 1.2249401f * s[0] - 0.2249404f * s[1]),
+                encode(e, -0.0420569f * s[0] + 1.0420571f * s[1]),
+                encode(e, -0.0196376f * s[0] - 0.0786361f * s[1] + 1.0982735f * s[2])
+            };
+            float graded[3];
+            sample_lut(e, in, graded);
+            const float lr = decode(e, graded[0]), lg = decode(e, graded[1]), lb = decode(e, graded[2]);
+            const float base[3] = {
+                0.8224621f * lr + 0.1775380f * lg,
+                0.0331941f * lr + 0.9668058f * lg,
+                0.0170827f * lr + 0.0723974f * lg + 0.9105199f * lb
+            };
+
+            // 3. 넓은 금빛 블룸 + 좁은 붉은 할레이션 (스크린)
+            const float gx = glow_position(j, x, j->gw);
+            const int32_t gx0 = (int32_t)gx, gx1 = clampi(gx0 + 1, 0, j->gw - 1);
+            const float gfx = gx - (float)gx0;
+            const float wide = bilinear(bloom + (size_t)gy0 * j->gw, bloom + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
+            const float tight = bilinear(halation + (size_t)gy0 * j->gw, halation + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
+            static const float wide_tint[3] = {0.16f, 0.13f, 0.07f}, tight_tint[3] = {0.30f, 0.06f, 0.01f};
+
+            // 4. 유기적 그레인 (감마 공간 소프트라이트)
+            const float nx = (float)x * j->grain_step;
+            const int32_t nx0 = (int32_t)nx;
+            const float noise = bilinear(n0, n1, (nx0 + (int32_t)j->noise_x) & mask,
+                                         (nx0 + 1 + (int32_t)j->noise_x) & mask, nx - (float)nx0, nfy);
+            const float grain = 0.5f + 0.35f * noise;
+
+            for (int c = 0; c < 3; c++) {
+                float dark = (1 - base[c]) * (1 - wide * wide_tint[c]) * (1 - tight * tight_tint[c]);
+                float v = soft_light(encode(e, 1 - dark), grain);
+                out[c] = (uint8_t)(clamp01(v) * 255.0f + 0.5f);
+            }
+            out[3] = 255;
+        }
+    }
+    free(rows);
+    free(soft);
+}
+
+void fg_run(const fg_job *job, int32_t pass, int32_t first, int32_t last) {
+    switch (pass) {
+    case 0: highlight_rows(job, first, last); break;
+    case 1: blur_rows_h(job, 0, 1, 1, first, last); break;
+    case 2: blur_rows_v(job, 1, 2, 1, first, last); break;
+    case 3: blur_rows_h(job, 0, 3, 2, first, last); break;
+    case 4: blur_rows_v(job, 3, 4, 2, first, last); break;
+    case 5: final_rows(job, first, last); break;
+    default: break;
+    }
+}

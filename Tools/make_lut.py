@@ -40,7 +40,7 @@ def amelie(r, g, b):
     red, green, blue = near(hue, 0, 40), near(hue, 125, 70), near(hue, 225, 75)
     hue += -22 * green - 28 * blue
     s = clamp(s * (1 + 0.18 * red - 0.12 * green - 0.42 * blue))
-    v = v * (1 - 0.06 * red - 0.08 * green - 0.10 * blue)
+    v *= 1 - s * (0.08 * red + 0.12 * green + 0.15 * blue)  # 무채색에는 영향 없음
     r, g, b = colorsys.hsv_to_rgb((hue % 360) / 360, s, v)
 
     # 2. 톤: 완만한 S커브 + 살짝 뜬 블랙 + 눌린 화이트

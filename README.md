@@ -1,10 +1,9 @@
 # AmelieCam
 
-영화 《아멜리에》 풍 룩을 프리뷰와 저장 사진에 똑같이 적용하는 아이폰 카메라 앱.
+영화 《아멜리에》 풍 룩을 프리뷰와 저장 사진에 적용하는 아이폰 카메라 앱.
 
-- 필요: Xcode 16 이상, iOS 17 이상 **실제 아이폰** (시뮬레이터에는 카메라 없음)
-- 실행: `AmelieCam.xcodeproj` 열기 → Signing & Capabilities에서 Team 선택, Bundle Identifier를 고유한 값으로 변경 → 실행
-- 색 조정: `Tools/make_lut.py` 수정 후 `python3 Tools/make_lut.py LUT/Amelie.cube preview.png`
-- LUT 교체: sRGB/Rec.709 입출력용 `.cube`(최대 64³)로 `LUT/Amelie.cube`를 덮어쓰기
-- 그레인·블룸·할레이션 강도: `AmelieCam/FilmGradeProcessor.swift`
-- 그레이딩 시험(맥): `bash Tools/grade.sh 사진.heic` → 앱과 같은 소스로 처리한 `사진_amelie.heic` 생성, 4:3 전체는 `--full`
+- **윈도우에서 색 시험**: `GradeTester.html`을 크롬이나 엣지로 열고 사진(JPG/PNG)을 끌어다 놓기. 설치 불필요
+- **아이폰 앱**: Xcode 16 이상에서 `AmelieCam.xcodeproj` 열기 → Team 선택, Bundle Identifier 변경 → iOS 17 이상 실제 아이폰에서 실행
+- **엔진**: `AmelieCam/film_engine.c` 하나를 앱과 시험 페이지가 함께 사용. 같은 입력 픽셀이면 압축 전 결과가 바이트 단위로 같음
+- **색 조정**: `Tools/make_lut.py` 수정 → `python3 Tools/make_lut.py LUT/Amelie.cube` → `python3 Tools/build_tester.py [zig 경로]`로 시험 페이지 갱신
+- **그레인·블룸·할레이션 강도**: `film_engine.c`의 `final_rows`

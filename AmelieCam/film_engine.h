@@ -1,0 +1,37 @@
+// 아이폰 앱과 윈도우 시험 페이지(WebAssembly)가 함께 쓰는 그레이딩 엔진.
+// 같은 입력 픽셀이면 어느 기기에서나 같은 출력 바이트가 나오도록 기본 연산만 사용한다.
+#ifndef FILM_ENGINE_H
+#define FILM_ENGINE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct fg_engine fg_engine;
+typedef struct fg_job fg_job;
+
+typedef struct {
+    int32_t x, y, width, height;
+} fg_rect;
+
+// 저장 사진에 쓰는 고정 그레인 시드. 프리뷰만 프레임마다 바꾼다.
+#define FG_PHOTO_SEED 1u
+
+// .cube 텍스트로 엔진 생성. 형식이 잘못되면 NULL.
+fg_engine *fg_create(const char *cube, size_t length);
+void fg_destroy(fg_engine *engine);
+
+// 결과 영역(좌상단 원점). scope=1이면 2.39:1.
+// sideways=1은 폰을 가로로 든 상태의 세로 프리뷰처럼 화면의 가로가 이미지의 세로축일 때.
+fg_rect fg_crop(int32_t width, int32_t height, int32_t scope, int32_t sideways);
+
+// src: 크롭 전 RGBA8(Display P3), dst: crop 크기의 RGBA8(Display P3). 줄 사이 여백 없음.
+fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width, int32_t height,
+                      fg_rect crop, uint8_t *dst, uint32_t seed);
+void fg_job_destroy(fg_job *job);
+
+// 0..<fg_pass_count() 순서로 실행한다. 한 패스 안의 행 구간은 병렬 실행할 수 있다.
+int32_t fg_pass_count(void);
+int32_t fg_pass_rows(const fg_job *job, int32_t pass);
+void fg_run(const fg_job *job, int32_t pass, int32_t first, int32_t last);
+
+#endif
