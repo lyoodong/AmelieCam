@@ -22,6 +22,8 @@ struct LookVersion: Identifiable {
 
     /// 최신순.
     static let all: [LookVersion] = [
+        LookVersion(id: 8, date: "2026-12-24", title: "시네틴트식 비네팅",
+                    detail: "가운데는 그대로 두고 모서리만 깊게 어둡게. 나머지는 v7과 같음"),
         LookVersion(id: 7, date: "2026-12-24", title: "필름 프린트 느낌 (시네틴트 참고)",
                     detail: "흰색은 낮추고 검정은 살짝 띄움, 진한 색을 차분하게, 입자는 더 굵고 선명하게"),
         LookVersion(id: 6, date: "2026-12-24", title: "명암 제거, 비네팅 약하게",

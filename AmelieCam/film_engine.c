@@ -12,6 +12,7 @@ typedef struct {
     float tone_depth;     // 중간톤을 누르는 최대 폭(sRGB 값)
     float tone_shoulder;  // 흰색을 낮춰 밝은 곳을 부드럽게 넘기는 폭
     float vignette;       // 모서리에서 줄어드는 빛의 비율
+    float vignette_start; // 여기까지는 어두워지지 않는다. 중심에서의 거리 제곱(모서리 = 1)
     float night_halation; // 어두운 곳의 작은 광원 주변에 더하는 할레이션 배율
     float soften;         // 디지털 샤프닝을 푸는 흐림 반경(12MP 픽셀)
     // 필름 프린트: print_light가 0이면 쓰지 않고 예전 방식의 그레인을 쓴다.
@@ -24,13 +25,14 @@ typedef struct {
 // 버전별 효과 강도. 앱에서 지난 버전으로 되돌릴 때 쓰므로 기존 줄은 고치지 말고 끝에 추가한다.
 // 함께 고칠 곳: LookVersion.swift의 변경 기록.
 static const fg_effects VERSIONS[] = {
-    {0, 0, 0, 0, 0.8f, 0, 0, 0, 0},                       // 1
-    {0, 0, 0, 0, 0.8f, 0, 0, 0, 0},                       // 2
-    {0, 0, 0, 0, 0.8f, 0, 0, 0, 0},                       // 3
-    {0.075f, 0.035f, 0.40f, 4.0f, 0.8f, 0, 0, 0, 0},      // 4
-    {0.075f, 0.035f, 0.40f, 0, 0.8f, 0, 0, 0, 0},         // 5
-    {0, 0, 0.25f, 0, 0.8f, 0, 0, 0, 0},                   // 6
-    {0, 0, 0.25f, 0, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f}, // 7
+    {0, 0, 0, 0, 0, 0.8f, 0, 0, 0, 0}, // 1
+    {0, 0, 0, 0, 0, 0.8f, 0, 0, 0, 0}, // 2
+    {0, 0, 0, 0, 0, 0.8f, 0, 0, 0, 0}, // 3
+    {0.075f, 0.035f, 0.40f, 0, 4.0f, 0.8f, 0, 0, 0, 0}, // 4
+    {0.075f, 0.035f, 0.40f, 0, 0, 0.8f, 0, 0, 0, 0}, // 5
+    {0, 0, 0.25f, 0, 0, 0.8f, 0, 0, 0, 0}, // 6
+    {0, 0, 0.25f, 0, 0, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f}, // 7
+    {0, 0, 0.78f, 0.43f, 0, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f}, // 8
 };
 
 int32_t fg_latest_version(void) { return (int32_t)(sizeof VERSIONS / sizeof VERSIONS[0]); }
@@ -459,6 +461,7 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
     const float *halation = plane(j, 2), *bloom = plane(j, 4);
     const float vignette = e->effects.vignette, night_halation = e->effects.night_halation;
     const fg_effects *fx = &e->effects;
+    const float edge_scale = 1 / (1 - fx->vignette_start);
     const float half_w = (float)w * 0.5f, half_h = (float)j->crop.height * 0.5f;
     const float corner = 1 / (half_w * half_w + half_h * half_h);
 
@@ -498,7 +501,8 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
             // 2. 명암과 비네팅: 색은 유지하고 빛의 양만 줄인다.
             const float luma = clamp01(0.2289746f * s[0] + 0.6917385f * s[1] + 0.0792869f * s[2]);
             const float vx = (float)cx + 0.5f - half_w, distance = (vx * vx + vy * vy) * corner;
-            const float light = table(e->tone, __builtin_sqrtf(luma) * ENC_N) * (1 - vignette * distance * distance);
+            const float edge = (distance > fx->vignette_start ? distance - fx->vignette_start : 0) * edge_scale;
+            const float light = table(e->tone, __builtin_sqrtf(luma) * ENC_N) * (1 - vignette * edge * edge);
             for (int c = 0; c < 3; c++) s[c] *= light;
 
             // 3. LUT: 선형 P3 → sRGB 인코딩 → LUT → 선형 P3
