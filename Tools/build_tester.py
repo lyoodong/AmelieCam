@@ -23,6 +23,10 @@ with tempfile.TemporaryDirectory() as folder:
     encoded = base64.b64encode(wasm.read_bytes()).decode()
 
 page = (root / "Tools/tester/template.html").read_text(encoding="utf-8")
-lut = (root / "LUT/Amelie.cube").read_text(encoding="utf-8")
-page = page.replace("__WASM__", encoded).replace("__LUT__", lut)
+looks = {"Amelie": "아멜리에", "ChungkingExpress": "중경삼림",
+         "CallMeByYourName": "콜 미 바이 유어 네임", "LaLaLand": "라라랜드"}
+luts = "\n".join(f'<script type="text/plain" data-look="{label}">'
+                 + (root / f"LUT/{name}.cube").read_text(encoding="utf-8") + "</script>"
+                 for name, label in looks.items())
+page = page.replace("__WASM__", encoded).replace("__LUTS__", luts)
 (root / "GradeTester.html").write_text(page, encoding="utf-8", newline="\n")

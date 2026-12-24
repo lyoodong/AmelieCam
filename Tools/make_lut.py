@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""아멜리에 룩 3D LUT 생성기 (표준 라이브러리만 사용).
+"""영화 룩 3D LUT 생성기 (표준 라이브러리만 사용).
 
-사용법: python3 Tools/make_lut.py LUT/Amelie.cube [미리보기.png]
-입출력 모두 sRGB 인코딩 값(0~1) 기준. 영화에서 추출한 값이 아니라
-금빛 하이라이트 / 녹색 섀도 / 진한 빨강 / 억제된 파랑을 재현한 근사 룩.
+사용법: python3 Tools/make_lut.py [미리보기를 저장할 폴더]
+LUT/ 아래에 모든 룩의 .cube를 만든다. 입출력 모두 sRGB 인코딩 값(0~1) 기준.
+영화에서 추출한 값이 아니라 각 영화의 색 특징을 재현한 근사 룩이다.
 """
 import colorsys
 import math
+import pathlib
 import struct
 import sys
 import zlib
@@ -61,17 +62,79 @@ def amelie(r, g, b):
     return clamp(r), clamp(g), clamp(b)
 
 
-def write_cube(path):
+# 색 띠: (중심 색상, 폭, 색상 이동, 채도 변화, 밝기 변화). 색상은 도 단위.
+# 스플릿 톤: 섀도/미드/하이라이트에 더하는 RGB. 어떤 장면에도 쓰도록 무채색 틀어짐을 작게 유지한다.
+LOOKS = {
+    # 형광등 녹색 공기, 청록 섀도, 네온 빨강과 노랑
+    "ChungkingExpress": dict(
+        contrast=0.42, black=0.030, white=0.970, saturation=1.08,
+        bands=[(225, 70, -15, -0.26, 0.0), (120, 60, 20, -0.02, -0.06), (55, 30, -5, 0.10, 0.0),
+               (0, 35, 0, 0.16, -0.04), (310, 45, 8, 0.05, 0.0)],
+        shadow=(-0.034, 0.012, 0.022), mid=(-0.020, 0.014, -0.010), light=(0.014, 0.012, -0.055)),
+    # 이탈리아 여름 햇빛, 낮은 대비, 차분한 녹색, 크림색 하이라이트
+    "CallMeByYourName": dict(
+        contrast=0.12, black=0.045, white=0.965, saturation=0.94,
+        bands=[(110, 60, -14, -0.18, 0.02), (220, 65, -8, -0.20, 0.03), (0, 35, 4, -0.05, 0.0)],
+        shadow=(0.002, 0.006, -0.006), mid=(0.018, 0.005, -0.022), light=(0.020, 0.008, -0.045)),
+    # 테크니컬러 원색, 남보라 섀도, 황금빛 하이라이트
+    "LaLaLand": dict(
+        contrast=0.30, black=0.022, white=0.985, saturation=1.08,
+        bands=[(225, 60, 6, 0.0, 0.0), (300, 50, 0, 0.10, 0.0), (50, 30, -3, 0.12, 0.02),
+               (120, 50, 12, -0.06, -0.03), (185, 35, 6, 0.0, 0.0)],
+        shadow=(-0.002, -0.014, 0.040), mid=(0.012, -0.009, 0.006), light=(0.024, 0.006, -0.038)),
+}
+
+
+def luma(rgb):
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+
+def film_look(look):
+    def apply(r, g, b):
+        h, s, v = colorsys.rgb_to_hsv(r, g, b)
+        hue = h * 360
+        # 피부색(주황 계열, 중간 채도)은 색 이동과 틴트를 줄여 보호한다.
+        skin = near(hue, 24, 34) * smooth(0.08, 0.25, s) * (1 - smooth(0.60, 0.85, s))
+        keep = 1 - 0.6 * skin
+
+        shift = gain = lift = 0.0
+        for center, width, d_hue, d_sat, d_val in look["bands"]:
+            w = near(hue, center, width) * keep
+            shift += w * d_hue
+            gain += w * d_sat
+            lift += w * d_val
+        # 이미 진한 색일수록 채도를 덜 올려 네온·꽃·하늘이 뭉개지지 않게 한다.
+        boost = look["saturation"] - 1 + gain
+        s = clamp(s * (1 + boost * (1 - 0.7 * s if boost > 0 else 1)))
+        v = clamp(v * (1 + s * lift))
+        rgb = colorsys.hsv_to_rgb(((hue + shift) % 360) / 360, s, v)
+        # 색을 옮기며 생긴 밝기 차이를 되돌려 하늘이 형광색으로 뜨거나 가라앉지 않게 한다.
+        delta = 0.75 * (luma((r, g, b)) - luma(rgb))
+        rgb = [clamp(x + delta) for x in rgb]
+
+        rgb = [mix(look["black"], look["white"], mix(x, x * x * (3 - 2 * x), look["contrast"])) for x in rgb]
+        y = luma(rgb)
+        weights = (1 - y) ** 2 * smooth(-0.05, 0.12, y), 4 * y * (1 - y), y * y
+        tints = look["shadow"], look["mid"], look["light"]
+        return tuple(clamp(x + (1 - 0.4 * skin) * sum(w * t[c] for w, t in zip(weights, tints)))
+                     for c, x in enumerate(rgb))
+    return apply
+
+
+FUNCTIONS = {"Amelie": amelie, **{name: film_look(look) for name, look in LOOKS.items()}}
+
+
+def write_cube(path, title, fn):
     n = SIZE - 1
     with open(path, "w", newline="\n") as f:
-        f.write(f'TITLE "Amelie"\nLUT_3D_SIZE {SIZE}\n')
+        f.write(f'TITLE "{title}"\nLUT_3D_SIZE {SIZE}\n')
         for b in range(SIZE):
             for g in range(SIZE):
                 for r in range(SIZE):  # R이 가장 빠르게 변함
-                    f.write("%.6f %.6f %.6f\n" % amelie(r / n, g / n, b / n))
+                    f.write("%.6f %.6f %.6f\n" % fn(r / n, g / n, b / n))
 
 
-def write_preview(path):
+def write_preview(path, look):
     """위: 원본 / 아래: 적용 후. 색 견본, 그레이 램프, 색상환 띠."""
     patches = [(115, 82, 68), (194, 150, 130), (98, 122, 157), (87, 108, 67),
                (133, 128, 177), (103, 189, 170), (214, 126, 44), (80, 91, 166),
@@ -80,7 +143,7 @@ def write_preview(path):
                (187, 86, 149), (8, 133, 161)]
     w = 900
     rows = []
-    for fn in (lambda *c: c, amelie):
+    for fn in (lambda *c: c, look):
         lines = [
             [fn(*(c / 255 for c in patches[x * len(patches) // w])) for x in range(w)],
             [fn(*(x // 45 * 45 / 855,) * 3) for x in range(w)],
@@ -103,6 +166,8 @@ def write_preview(path):
 
 
 if __name__ == "__main__":
-    write_cube(sys.argv[1])
-    if len(sys.argv) > 2:
-        write_preview(sys.argv[2])
+    folder = pathlib.Path(__file__).resolve().parent.parent / "LUT"
+    for name, function in FUNCTIONS.items():
+        write_cube(folder / f"{name}.cube", name, function)
+        if len(sys.argv) > 1:
+            write_preview(pathlib.Path(sys.argv[1]) / f"{name}.png", function)
