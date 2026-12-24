@@ -73,11 +73,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
     func focus(at point: CGPoint) {
         sessionQueue.async { [self] in
             guard let device = input?.device else { return }
-            // 센서 좌표는 가로 기준이라 축을 바꾼다. 전면은 프리뷰가 좌우 반전되어 있다.
-            let sensorPoint = device.position == .front
-                ? CGPoint(x: point.y, y: point.x)
-                : CGPoint(x: point.y, y: 1 - point.x)
-            setPointOfInterest(sensorPoint, on: device, monitorChanges: true)
+            // 센서 좌표는 가로 기준이라 축을 바꾼다.
+            setPointOfInterest(CGPoint(x: point.y, y: 1 - point.x), on: device, monitorChanges: true)
         }
     }
 
@@ -122,10 +119,12 @@ final class CaptureService: NSObject, @unchecked Sendable {
             // 입력을 바꾸면 연결도 새로 만들어지므로 매번 다시 설정한다.
             if let connection = videoOutput.connection(with: .video) {
                 if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
-                if connection.isVideoMirroringSupported {
-                    connection.automaticallyAdjustsVideoMirroring = false
-                    connection.isVideoMirrored = position == .front
-                }
+            }
+            // 셀카도 프리뷰와 저장 사진 모두 좌우 반전하지 않는다.
+            for output in [videoOutput, photoOutput] as [AVCaptureOutput] {
+                guard let connection = output.connection(with: .video), connection.isVideoMirroringSupported else { continue }
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = false
             }
         }
         applyFilmDefaults(to: device)
