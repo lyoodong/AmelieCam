@@ -33,7 +33,7 @@ struct CameraScreen: View {
 
     private var viewfinder: some View {
         PreviewContainer(view: model.preview)
-            .aspectRatio(3 / 4, contentMode: .fit)
+            .aspectRatio(2 / 3, contentMode: .fit)
             .opacity(model.isBusy ? 0.35 : 1)
             .animation(.easeOut(duration: 0.12), value: model.isBusy)
             .overlay { statusOverlay }
@@ -83,14 +83,6 @@ struct CameraScreen: View {
     private var controls: some View {
         VStack(spacing: 12) {
             lookPicker
-            Button(action: model.toggleFraming) {
-                Text(model.shot.framing.rawValue)
-                    .font(.footnote.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Palette.gold)
-                    .frame(minWidth: 72, minHeight: 44)
-            }
-            .accessibilityLabel("화면 비율 \(model.shot.framing.rawValue)")
-
             HStack {
                 lastPhoto.frame(maxWidth: .infinity)
                 shutter

@@ -35,8 +35,8 @@ final class FilmEngine: @unchecked Sendable {
 
     deinit { fg_destroy(handle) }
 
-    static func crop(width: Int, height: Int, framing: Framing, sideways: Bool) -> fg_rect {
-        fg_crop(Int32(width), Int32(height), framing == .scope ? 1 : 0, sideways ? 1 : 0)
+    static func crop(width: Int, height: Int) -> fg_rect {
+        fg_crop_35mm(Int32(width), Int32(height))
     }
 
     func render(_ source: Pixels, crop: fg_rect, seed: UInt32) -> Pixels? {

@@ -17,8 +17,7 @@ enum Look: String, CaseIterable, Identifiable {
     }
 }
 
-/// 셔터를 누른 순간의 설정. 처리 중에 룩이나 비율을 바꿔도 찍은 사진에는 영향이 없다.
+/// 셔터를 누른 순간의 설정. 처리 중에 룩을 바꿔도 찍은 사진에는 영향이 없다.
 struct ShotSettings {
-    var framing: Framing = .scope
     var look: Look = .amelie
 }

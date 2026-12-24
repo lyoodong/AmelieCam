@@ -23,6 +23,8 @@ void fg_destroy(fg_engine *engine);
 // 결과 영역(좌상단 원점). scope=1이면 2.39:1.
 // sideways=1은 폰을 가로로 든 상태의 세로 프리뷰처럼 화면의 가로가 이미지의 세로축일 때.
 fg_rect fg_crop(int32_t width, int32_t height, int32_t scope, int32_t sideways);
+// 35mm 필름 판형(36×24mm)인 3:2 중앙 크롭. 세로 이미지는 2:3.
+fg_rect fg_crop_35mm(int32_t width, int32_t height);
 
 // src: 크롭 전 RGBA8(Display P3), dst: crop 크기의 RGBA8(Display P3). 줄 사이 여백 없음.
 fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width, int32_t height,

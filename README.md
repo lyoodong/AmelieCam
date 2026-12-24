@@ -7,5 +7,6 @@
 - **아이폰 앱**: Xcode 16 이상에서 `AmelieCam.xcodeproj` 열기 → Team 선택, Bundle Identifier 변경 → iOS 17 이상 실제 아이폰에서 실행
 - **엔진**: `AmelieCam/film_engine.c` 하나를 앱과 시험 페이지가 함께 사용. 같은 입력 픽셀이면 압축 전 결과가 바이트 단위로 같음
 - **룩**: 아멜리에, 중경삼림, 콜 미 바이 유어 네임, 라라랜드 (`LUT/`). 시험 페이지와 아이폰 앱에서 골라 쓰기
+- **화면 비율·화각**: 앱은 35mm 필름 판형인 3:2로 고정. 후면 카메라 화각도 35mm 렌즈에 맞춤
 - **색 조정**: `Tools/make_lut.py` 수정 → `python3 Tools/make_lut.py` → `python3 Tools/build_tester.py [zig 경로]`로 시험 페이지 갱신
 - **그레인·블룸·할레이션 강도**: `film_engine.c`의 `final_rows`

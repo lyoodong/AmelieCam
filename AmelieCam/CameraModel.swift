@@ -44,9 +44,7 @@ final class CameraModel: ObservableObject {
         var seed: UInt32 = 0
         service.onFrame = { [weak preview] image in
             seed &+= 1
-            let current = settings.get()
-            guard let frame = processor.preview(image, shot: current.shot, sideways: current.sideways,
-                                                seed: seed) else { return }
+            guard let frame = processor.preview(image, shot: settings.get(), seed: seed) else { return }
             DispatchQueue.main.async { preview?.show(frame) }
         }
         service.onCaptureFinished = { [weak self] in
@@ -104,11 +102,6 @@ final class CameraModel: ObservableObject {
         }
     }
 
-    func toggleFraming() {
-        shot.framing = shot.framing.next
-        settings.set(shot: shot)
-    }
-
     func select(_ look: Look) {
         shot.look = look
         settings.set(shot: shot)
@@ -147,7 +140,6 @@ final class CameraModel: ObservableObject {
 
     private func rotationChanged(_ angle: CGFloat, isFront: Bool) {
         captureAngle = angle
-        settings.set(sideways: angle == 0 || angle == 180)
         // 화면은 세로 고정이므로 아이콘만 중력 방향으로 돌린다. (270° → -180°)
         iconAngle = Double(isFront ? angle - 90 : 90 - angle)
     }

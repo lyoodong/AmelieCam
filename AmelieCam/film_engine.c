@@ -231,6 +231,20 @@ fg_rect fg_crop(int32_t width, int32_t height, int32_t scope, int32_t sideways) 
     return r;
 }
 
+fg_rect fg_crop_35mm(int32_t width, int32_t height) {
+    int32_t portrait = height > width;
+    int64_t longer = portrait ? height : width, shorter = portrait ? width : height;
+    // 3:2보다 길쭉하면 긴 변을, 아니면 짧은 변을 자른다.
+    if (longer * 2 > shorter * 3) longer = shorter * 3 / 2;
+    else shorter = longer * 2 / 3;
+    fg_rect r = {0, 0, 0, 0};
+    r.width = clampi((int32_t)(portrait ? shorter : longer), 1, width);
+    r.height = clampi((int32_t)(portrait ? longer : shorter), 1, height);
+    r.x = (width - r.width) / 2;
+    r.y = (height - r.height) / 2;
+    return r;
+}
+
 // ---- 작업 ----
 
 static float *make_kernel(double sigma, int32_t *radius) {

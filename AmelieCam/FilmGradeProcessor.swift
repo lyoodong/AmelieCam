@@ -24,10 +24,10 @@ final class FilmGradeProcessor: @unchecked Sendable {
     }
 
     /// `seed`를 프레임마다 바꾸면 그레인이 움직인다.
-    func preview(_ image: CIImage, shot: ShotSettings, sideways: Bool, seed: UInt32) -> Preview? {
+    func preview(_ image: CIImage, shot: ShotSettings, seed: UInt32) -> Preview? {
         let scale = min(1, Self.previewLongEdge / max(image.extent.width, image.extent.height))
         let source = pixels(from: image, scale: scale)
-        let crop = FilmEngine.crop(width: source.width, height: source.height, framing: shot.framing, sideways: sideways)
+        let crop = FilmEngine.crop(width: source.width, height: source.height)
         guard let result = engines[shot.look]?.render(source, crop: crop, seed: seed)?.makeImage(colorSpace: colorSpace) else {
             return nil
         }
@@ -41,7 +41,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
     func encodePhoto(_ photoData: Data, metadata: [String: Any], shot: ShotSettings) -> (data: Data, thumbnail: CGImage?)? {
         guard let input = CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         let source = pixels(from: input, scale: 1)
-        let crop = FilmEngine.crop(width: source.width, height: source.height, framing: shot.framing, sideways: false)
+        let crop = FilmEngine.crop(width: source.width, height: source.height)
         guard let graded = engines[shot.look]?.render(source, crop: crop, seed: FG_PHOTO_SEED)?
             .makeImage(colorSpace: colorSpace) else {
             return nil

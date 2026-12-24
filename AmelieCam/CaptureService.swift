@@ -140,10 +140,10 @@ final class CaptureService: NSObject, @unchecked Sendable {
         device.setExposureTargetBias(bias, completionHandler: nil)
 
         guard device.position == .back else { return }
-        // 4:3 가로 화각 → 대각 화각 → 35mm 환산 초점거리 (35mm 판형 대각 절반 = 21.63mm)
+        // 3:2 크롭은 긴 변을 그대로 쓰므로 긴 변 화각을 필름 긴 변 36mm(절반 18mm)에 맞춘다.
         let halfFOV = CGFloat(device.activeFormat.videoFieldOfView) * .pi / 360
         guard halfFOV > 0 else { return }
-        let equivalentFocalLength = 21.63 / (tan(halfFOV) * 1.25)
+        let equivalentFocalLength = 18 / tan(halfFOV)
         let zoom = max(35 / equivalentFocalLength, device.minAvailableVideoZoomFactor)
         device.videoZoomFactor = min(zoom, device.maxAvailableVideoZoomFactor)
     }

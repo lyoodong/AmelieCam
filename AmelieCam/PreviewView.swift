@@ -5,7 +5,6 @@ import UIKit
 final class PreviewSettings: @unchecked Sendable {
     private let lock = NSLock()
     private var shot = ShotSettings()
-    private var sideways = false
 
     func set(shot: ShotSettings) {
         lock.lock()
@@ -13,16 +12,10 @@ final class PreviewSettings: @unchecked Sendable {
         self.shot = shot
     }
 
-    func set(sideways: Bool) {
+    func get() -> ShotSettings {
         lock.lock()
         defer { lock.unlock() }
-        self.sideways = sideways
-    }
-
-    func get() -> (shot: ShotSettings, sideways: Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        return (shot, sideways)
+        return shot
     }
 }
 
