@@ -5,112 +5,157 @@
 	};
 	objectVersion = 77;
 	objects = {
-		A3E11E000000000000000103 /* ChungkingExpress2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000102; };
-		A3E11E000000000000000203 /* Amelie2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000202; };
-		A3E11E000000000000000303 /* LaLaLand2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000302; };
+
+/* Begin PBXBuildFile section */
+		A3E11E000000000000000103 /* ChungkingExpress2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000102 /* ChungkingExpress2.cube */; };
+		A3E11E000000000000000203 /* Amelie2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000202 /* Amelie2.cube */; };
+		A3E11E000000000000000303 /* LaLaLand2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000302 /* LaLaLand2.cube */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
 		A3E11E000000000000000101 /* BDNM-TNO.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BDNM-TNO.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3E11E000000000000000102 /* ChungkingExpress2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = ChungkingExpress2.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000201 /* BDNM-GNR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BDNM-GNR.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3E11E000000000000000202 /* Amelie2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie2.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000301 /* BDNM-PNY.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BDNM-PNY.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3E11E000000000000000302 /* LaLaLand2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = LaLaLand2.cube; sourceTree = "<group>"; };
-		A3E11E000000000000000005 /* AmelieCam */ = {isa = PBXFileSystemSynchronizedRootGroup; path = AmelieCam; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A3E11E000000000000000005 /* AmelieCam */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AmelieCam;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A3E11E000000000000000105 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3E11E000000000000000205 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3E11E000000000000000305 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
 		A3E11E000000000000000002 = {
 			isa = PBXGroup;
 			children = (
-				A3E11E000000000000000005,
-				A3E11E000000000000000006,
-				A3E11E000000000000000003,
+				A3E11E000000000000000005 /* AmelieCam */,
+				A3E11E000000000000000006 /* LUT */,
+				A3E11E000000000000000003 /* Products */,
 			);
-			sourceTree = "<group>";
-		};
-		A3E11E000000000000000006 /* LUT */ = {
-			isa = PBXGroup;
-			children = (
-				A3E11E000000000000000102,
-				A3E11E000000000000000202,
-				A3E11E000000000000000302,
-			);
-			path = LUT;
 			sourceTree = "<group>";
 		};
 		A3E11E000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A3E11E000000000000000101,
-				A3E11E000000000000000201,
-				A3E11E000000000000000301,
+				A3E11E000000000000000101 /* BDNM-TNO.app */,
+				A3E11E000000000000000201 /* BDNM-GNR.app */,
+				A3E11E000000000000000301 /* BDNM-PNY.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
+		A3E11E000000000000000006 /* LUT */ = {
+			isa = PBXGroup;
+			children = (
+				A3E11E000000000000000102 /* ChungkingExpress2.cube */,
+				A3E11E000000000000000202 /* Amelie2.cube */,
+				A3E11E000000000000000302 /* LaLaLand2.cube */,
+			);
+			path = LUT;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
 		A3E11E000000000000000100 /* BDNM-TNO */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A3E11E000000000000000107;
+			buildConfigurationList = A3E11E000000000000000107 /* Build configuration list for PBXNativeTarget "BDNM-TNO" */;
 			buildPhases = (
-				A3E11E000000000000000104,
-				A3E11E000000000000000105,
-				A3E11E000000000000000106,
+				A3E11E000000000000000104 /* Sources */,
+				A3E11E000000000000000105 /* Frameworks */,
+				A3E11E000000000000000106 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				A3E11E000000000000000005,
+				A3E11E000000000000000005 /* AmelieCam */,
 			);
 			name = "BDNM-TNO";
 			productName = "BDNM-TNO";
-			productReference = A3E11E000000000000000101;
+			productReference = A3E11E000000000000000101 /* BDNM-TNO.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A3E11E000000000000000200 /* BDNM-GNR */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A3E11E000000000000000207;
+			buildConfigurationList = A3E11E000000000000000207 /* Build configuration list for PBXNativeTarget "BDNM-GNR" */;
 			buildPhases = (
-				A3E11E000000000000000204,
-				A3E11E000000000000000205,
-				A3E11E000000000000000206,
+				A3E11E000000000000000204 /* Sources */,
+				A3E11E000000000000000205 /* Frameworks */,
+				A3E11E000000000000000206 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				A3E11E000000000000000005,
+				A3E11E000000000000000005 /* AmelieCam */,
 			);
 			name = "BDNM-GNR";
 			productName = "BDNM-GNR";
-			productReference = A3E11E000000000000000201;
+			productReference = A3E11E000000000000000201 /* BDNM-GNR.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A3E11E000000000000000300 /* BDNM-PNY */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A3E11E000000000000000307;
+			buildConfigurationList = A3E11E000000000000000307 /* Build configuration list for PBXNativeTarget "BDNM-PNY" */;
 			buildPhases = (
-				A3E11E000000000000000304,
-				A3E11E000000000000000305,
-				A3E11E000000000000000306,
+				A3E11E000000000000000304 /* Sources */,
+				A3E11E000000000000000305 /* Frameworks */,
+				A3E11E000000000000000306 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				A3E11E000000000000000005,
+				A3E11E000000000000000005 /* AmelieCam */,
 			);
 			name = "BDNM-PNY";
 			productName = "BDNM-PNY";
-			productReference = A3E11E000000000000000301;
+			productReference = A3E11E000000000000000301 /* BDNM-PNY.app */;
 			productType = "com.apple.product-type.application";
 		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
 		A3E11E000000000000000001 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastUpgradeCheck = 1600;
 			};
-			buildConfigurationList = A3E11E00000000000000000D;
+			buildConfigurationList = A3E11E00000000000000000D /* Build configuration list for PBXProject "AmelieCam" */;
 			developmentRegion = ko;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -120,97 +165,80 @@
 			mainGroup = A3E11E000000000000000002;
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = A3E11E000000000000000003;
+			productRefGroup = A3E11E000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A3E11E000000000000000100,
-				A3E11E000000000000000200,
-				A3E11E000000000000000300,
+				A3E11E000000000000000100 /* BDNM-TNO */,
+				A3E11E000000000000000200 /* BDNM-GNR */,
+				A3E11E000000000000000300 /* BDNM-PNY */,
 			);
 		};
-		A3E11E000000000000000104 = {
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A3E11E000000000000000106 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A3E11E000000000000000103 /* ChungkingExpress2.cube in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3E11E000000000000000206 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A3E11E000000000000000203 /* Amelie2.cube in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3E11E000000000000000306 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A3E11E000000000000000303 /* LaLaLand2.cube in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A3E11E000000000000000104 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A3E11E000000000000000105 = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A3E11E000000000000000106 = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A3E11E000000000000000103,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A3E11E000000000000000204 = {
+		A3E11E000000000000000204 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A3E11E000000000000000205 = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A3E11E000000000000000206 = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A3E11E000000000000000203,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A3E11E000000000000000304 = {
+		A3E11E000000000000000304 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A3E11E000000000000000305 = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A3E11E000000000000000306 = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A3E11E000000000000000303,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
 		A3E11E00000000000000000F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
-				GCC_OPTIMIZATION_LEVEL = 3;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				SDKROOT = iphoneos;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_TESTABILITY = YES;
-				ONLY_ACTIVE_ARCH = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "필름 룩 사진을 촬영하기 위해 카메라를 사용합니다.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "촬영한 사진을 사진 앱에 저장합니다.";
@@ -218,13 +246,18 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OBJC_BRIDGING_HEADER = AmelieCam/film_engine.h;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -235,15 +268,11 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
-				GCC_OPTIMIZATION_LEVEL = 3;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				SDKROOT = iphoneos;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				SWIFT_COMPILATION_MODE = wholemodule;
-				VALIDATE_PRODUCT = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_PREVIEWS = YES;
+				GCC_OPTIMIZATION_LEVEL = 3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "필름 룩 사진을 촬영하기 위해 카메라를 사용합니다.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "촬영한 사진을 사진 앱에 저장합니다.";
@@ -251,15 +280,19 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = AmelieCam/film_engine.h;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
@@ -267,6 +300,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-TNO";
+				DEVELOPMENT_TEAM = 7HDHR2SNR7;
 				INFOPLIST_KEY_CFBundleDisplayName = "BDNM T&O";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bdnm.tno;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FILM_TNO";
@@ -277,6 +311,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-TNO";
+				DEVELOPMENT_TEAM = 7HDHR2SNR7;
 				INFOPLIST_KEY_CFBundleDisplayName = "BDNM T&O";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bdnm.tno;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FILM_TNO";
@@ -287,6 +322,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-GNR";
+				DEVELOPMENT_TEAM = 7HDHR2SNR7;
 				INFOPLIST_KEY_CFBundleDisplayName = "BDNM G&R";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bdnm.gnr;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FILM_GNR";
@@ -297,6 +333,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-GNR";
+				DEVELOPMENT_TEAM = 7HDHR2SNR7;
 				INFOPLIST_KEY_CFBundleDisplayName = "BDNM G&R";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bdnm.gnr;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FILM_GNR";
@@ -307,6 +344,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-PNY";
+				DEVELOPMENT_TEAM = 7HDHR2SNR7;
 				INFOPLIST_KEY_CFBundleDisplayName = "BDNM P&Y";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bdnm.pny;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FILM_PNY";
@@ -317,48 +355,53 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-PNY";
+				DEVELOPMENT_TEAM = 7HDHR2SNR7;
 				INFOPLIST_KEY_CFBundleDisplayName = "BDNM P&Y";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bdnm.pny;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FILM_PNY";
 			};
 			name = Release;
 		};
-		A3E11E00000000000000000D = {
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A3E11E00000000000000000D /* Build configuration list for PBXProject "AmelieCam" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A3E11E00000000000000000F,
-				A3E11E000000000000000010,
+				A3E11E00000000000000000F /* Debug */,
+				A3E11E000000000000000010 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A3E11E000000000000000107 = {
+		A3E11E000000000000000107 /* Build configuration list for PBXNativeTarget "BDNM-TNO" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A3E11E000000000000000108,
-				A3E11E000000000000000109,
+				A3E11E000000000000000108 /* Debug */,
+				A3E11E000000000000000109 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A3E11E000000000000000207 = {
+		A3E11E000000000000000207 /* Build configuration list for PBXNativeTarget "BDNM-GNR" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A3E11E000000000000000208,
-				A3E11E000000000000000209,
+				A3E11E000000000000000208 /* Debug */,
+				A3E11E000000000000000209 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A3E11E000000000000000307 = {
+		A3E11E000000000000000307 /* Build configuration list for PBXNativeTarget "BDNM-PNY" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A3E11E000000000000000308,
-				A3E11E000000000000000309,
+				A3E11E000000000000000308 /* Debug */,
+				A3E11E000000000000000309 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+/* End XCConfigurationList section */
 	};
 	rootObject = A3E11E000000000000000001 /* Project object */;
 }
