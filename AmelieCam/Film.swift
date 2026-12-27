@@ -13,10 +13,11 @@ enum Film {
 #endif
 }
 
-enum FrameRatio: String {
+enum FrameRatio: String, CaseIterable, Identifiable {
     case fourThree = "4:3"
     case sixteenNine = "16:9"
 
+    var id: Self { self }
     var longSide: Int32 { self == .fourThree ? 4 : 16 }
     var shortSide: Int32 { self == .fourThree ? 3 : 9 }
     /// 세로 화면에서의 가로÷세로.

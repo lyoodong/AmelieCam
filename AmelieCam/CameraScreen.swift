@@ -9,18 +9,24 @@ struct CameraScreen: View {
     @State private var showsAlbum = false
     @AppStorage("showsGrid") private var showsGrid = true
 
+    /// 화면 높이에서 프리뷰가 차지하는 최대 비율. 너무 크면 구도를 한눈에 보기 어렵다.
+    private static let viewfinderShare: CGFloat = 0.57
+
     var body: some View {
-        VStack(spacing: 0) {
-            viewfinder
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 20)
-            controlRow
-                .padding(.vertical, 16)
-            shutterRow
+        GeometryReader { screen in
+            let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
+            VStack(spacing: 0) {
+                viewfinder
+                    .frame(maxHeight: height * Self.viewfinderShare)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 20)
+                ratioPicker
+                    .padding(.vertical, 16)
+                shutterRow
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 16)
         }
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { BackdropView(backdrop: model.backdrop).ignoresSafeArea() }
         .task(id: scenePhase) {
             switch scenePhase {
@@ -40,34 +46,26 @@ struct CameraScreen: View {
         }
     }
 
-    /// 프리뷰와 셔터 사이의 촬영 설정.
-    private var controlRow: some View {
-        HStack(spacing: 56) {
-            Button { showsGrid.toggle() } label: {
-                Image(systemName: "squareshape.split.3x3")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.white.opacity(showsGrid ? 1 : 0.45))
-                    .modifier(Upright(angle: model.iconAngle))
-                    .frame(width: 56, height: 44)
-                    .contentShape(Rectangle())
+    private var ratioPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(FrameRatio.allCases) { ratio in
+                let selected = model.ratio == ratio
+                Button {
+                    focusMark = nil
+                    model.select(ratio)
+                } label: {
+                    Text(ratio.rawValue)
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
+                        .frame(width: 64, height: 44)
+                        .background { Capsule().fill(.white.opacity(selected ? 0.18 : 0)).padding(4) }
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("비율 \(ratio.rawValue)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            .accessibilityLabel("격자")
-            .accessibilityValue(showsGrid ? "켬" : "끔")
-
-            Button {
-                focusMark = nil
-                model.select(model.ratio == .fourThree ? .sixteenNine : .fourThree)
-            } label: {
-                Text(model.ratio.rawValue)
-                    .font(.system(size: 19, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .modifier(Upright(angle: model.iconAngle))
-                    .frame(width: 56, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("화면 비율")
-            .accessibilityValue(model.ratio.rawValue)
         }
+        .background(controlRim, in: Capsule())
         .disabled(model.status != .ready)
     }
 
@@ -137,9 +135,13 @@ struct CameraScreen: View {
     private var shutterRow: some View {
         ZStack {
             shutter
-            albumButton.frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                albumButton
+                Spacer()
+                gridToggle
+            }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 32)
     }
 
     /// 마지막 사진을 보여 주고, 누르면 찍은 사진 목록을 연다.
@@ -150,28 +152,61 @@ struct CameraScreen: View {
             model.deactivate() // 목록을 보는 동안 카메라를 쉬게 한다
             showsAlbum = true
         } label: {
-            Group {
+            RoundControl(size: 56) {
                 if let thumbnail = model.thumbnail {
                     Image(uiImage: thumbnail).resizable().scaledToFill()
                 } else {
-                    Color.white.opacity(0.12)
+                    Color.white.opacity(0.18)
                 }
             }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .modifier(Upright(angle: model.iconAngle))
         }
         .disabled(model.photos.isEmpty)
         .accessibilityLabel("찍은 사진 보기")
     }
 
+    private var gridToggle: some View {
+        Button { showsGrid.toggle() } label: {
+            RoundControl(size: 56) {
+                ZStack {
+                    Color.white.opacity(showsGrid ? 0.18 : 0)
+                    Image(systemName: "squareshape.split.3x3")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(.white.opacity(showsGrid ? 1 : 0.6))
+                }
+            }
+        }
+        .disabled(model.status != .ready)
+        .accessibilityLabel("격자")
+        .accessibilityValue(showsGrid ? "켬" : "끔")
+    }
+
     private var shutter: some View {
         Button(action: model.shoot) {
-            Circle().fill(.white).frame(width: 76, height: 76)
+            RoundControl(size: 88, inset: 7) { Color.white }
         }
         .buttonStyle(ShutterStyle())
         .disabled(model.status != .ready || model.isBusy)
         .accessibilityLabel("촬영")
+    }
+}
+
+/// 버튼 바탕색. 화면 아래쪽은 배경이 어두워 검은색 대신 옅은 흰색을 쓴다.
+private let controlRim = Color.white.opacity(0.12)
+
+/// 옅은 원 안에 한 겹 작은 원이 들어간 버튼 모양. 찍은 사진, 셔터, 격자가 함께 쓴다.
+private struct RoundControl<Content: View>: View {
+    let size: CGFloat
+    var inset: CGFloat = 4
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(width: size - inset * 2, height: size - inset * 2)
+            .clipShape(Circle())
+            .padding(inset)
+            .background(controlRim, in: Circle())
+            .contentShape(Circle())
     }
 }
 

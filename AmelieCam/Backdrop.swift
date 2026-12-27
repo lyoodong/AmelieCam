@@ -79,8 +79,6 @@ struct BackdropView: View {
                     .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
             }
             .animation(.easeInOut(duration: 1.2), value: backdrop.colors)
-            // 이음매 없이 반복되는 종이 무늬. 투명도가 들어 있는 그림이라 색 위에 그대로 얹는다.
-            .overlay { Image(decorative: "Paper").resizable(resizingMode: .tile) }
     }
 
     private func color(_ value: SIMD3<Double>) -> Color {
