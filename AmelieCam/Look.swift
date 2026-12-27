@@ -8,6 +8,7 @@ enum Look: String, CaseIterable, Identifiable {
     case chungkingExpress2 = "ChungkingExpress2"
     case callMeByYourName = "CallMeByYourName"
     case laLaLand = "LaLaLand"
+    case laLaLand2 = "LaLaLand2"
 
     var id: Self { self }
 
@@ -19,6 +20,7 @@ enum Look: String, CaseIterable, Identifiable {
         case .chungkingExpress2: "중경삼림 2"
         case .callMeByYourName: "콜 미 바이 유어 네임"
         case .laLaLand: "라라랜드"
+        case .laLaLand2: "라라랜드 2"
         }
     }
 }

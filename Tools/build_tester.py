@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as folder:
     encoded = base64.b64encode(wasm.read_bytes()).decode()
 
 looks = {"Amelie": "아멜리에", "Amelie2": "아멜리에 2", "ChungkingExpress": "중경삼림", "ChungkingExpress2": "중경삼림 2",
-         "CallMeByYourName": "콜 미 바이 유어 네임", "LaLaLand": "라라랜드"}
+         "CallMeByYourName": "콜 미 바이 유어 네임", "LaLaLand": "라라랜드", "LaLaLand2": "라라랜드 2"}
 luts = "\n".join(f'<script type="text/plain" data-look="{label}">'
                  + (root / f"LUT/{name}.cube").read_text(encoding="utf-8") + "</script>"
                  for name, label in looks.items())
