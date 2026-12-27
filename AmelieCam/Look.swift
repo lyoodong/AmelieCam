@@ -5,6 +5,7 @@ enum Look: String, CaseIterable, Identifiable {
     case amelie = "Amelie"
     case amelie2 = "Amelie2"
     case chungkingExpress = "ChungkingExpress"
+    case chungkingExpress2 = "ChungkingExpress2"
     case callMeByYourName = "CallMeByYourName"
     case laLaLand = "LaLaLand"
 
@@ -15,6 +16,7 @@ enum Look: String, CaseIterable, Identifiable {
         case .amelie: "아멜리에"
         case .amelie2: "아멜리에 2"
         case .chungkingExpress: "중경삼림"
+        case .chungkingExpress2: "중경삼림 2"
         case .callMeByYourName: "콜 미 바이 유어 네임"
         case .laLaLand: "라라랜드"
         }

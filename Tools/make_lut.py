@@ -113,6 +113,13 @@ LOOKS = {
         bands=[(215, 75, -14, -0.48, 0.0), (120, 60, 26, -0.04, -0.08), (55, 30, -6, 0.12, 0.0),
                (0, 35, 0, 0.20, -0.05), (310, 45, 10, 0.06, 0.0)],
         shadow=(-0.075, 0.020, 0.042), mid=(-0.052, 0.034, -0.020), light=(0.004, 0.022, -0.150)),
+    # 틸 앤 오렌지: 청록 섀도와 하늘, 주황 하이라이트와 피부.
+    # 엔진이 뒤에 더하는 누런빛(fade_mid)에 묻히지 않도록 섀도 틴트가 다른 룩보다 훨씬 강하다.
+    "ChungkingExpress2": dict(
+        contrast=0.45, black=0.018, white=0.975, saturation=1.10, warm=0.90,
+        bands=[(215, 75, -26, -0.22, -0.06), (120, 60, 36, -0.26, -0.10), (55, 32, -16, 0.12, 0.0),
+               (26, 34, -7, 0.34, 0.03), (0, 35, 4, 0.24, 0.0), (300, 50, 0, -0.30, 0.0)],
+        shadow=(-0.420, 0.150, 0.200), mid=(-0.080, 0.004, 0.032), light=(0.160, -0.048, -0.170)),
     # 비 갠 여름의 청량함: 맑은 청록 하늘, 싱그러운 녹색, 깨끗한 흰색. 따뜻함은 햇빛과 피부에만 둔다.
     "CallMeByYourName": dict(
         contrast=0.28, black=0.052, white=0.990, saturation=1.10,
@@ -158,7 +165,12 @@ def film_look(look):
         y = luma(rgb)
         weights = (1 - y) ** 2 * smooth(-0.05, 0.12, y), 4 * y * (1 - y), y * y
         tints = look["shadow"], look["mid"], look["light"]
-        return tuple(clamp(x + (1 - 0.6 * skin) * sum(w * t[c] for w, t in zip(weights, tints)))
+        # 진한 빨강·주황은 틴트를 덜 받아 탁해지지 않게 한다. 검정에 가까우면 색상이 불안정해 얼룩이 지므로 뺀다.
+        warm_look = look.get("warm", 0)
+        warm = warm_look * near(hue, 25, 60) * smooth(0.25, 0.75, s) * smooth(0.05, 0.45, v)
+        # 섀도 틴트가 강한 룩은 어두운 회색과 갈색의 경계가 갈라지지 않게 피부 보호도 어두운 곳에서 줄인다.
+        guard = 0.6 * skin * (smooth(0.0, 0.5, v) if warm_look else 1)
+        return tuple(clamp(x + (1 - guard) * (1 - warm) * sum(w * t[c] for w, t in zip(weights, tints)))
                      for c, x in enumerate(rgb))
     return apply
 
