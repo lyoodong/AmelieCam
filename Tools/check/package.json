@@ -2,6 +2,7 @@
   "private": true,
   "description": "check.js와 compare.js가 쓰는 패키지",
   "dependencies": {
+    "jpeg-js": "^0.4.4",
     "pngjs": "^7.0.0",
     "tree-sitter-wasms": "^0.1.13",
     "web-tree-sitter": "^0.20.8",

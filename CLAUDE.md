@@ -42,7 +42,7 @@
 
 ## 테스트 절차
 
-준비(처음 한 번): `cd Tools/check && npm install --no-package-lock`, gcc. WSL에서 실행한다.
+준비(처음 한 번): `cd Tools/check && npm install --no-package-lock`, gcc. WSL에서 실행한다. 시험 사진은 `node Tools/check/photos.js`로 `~/ameliecam-photos`에 받는다.
 
 | 바꾼 것 | 실행할 것 |
 |---|---|
@@ -55,7 +55,7 @@
    - Swift 문법, 끊긴 참조, 앱별 LUT·아이콘·이름·스키마를 확인한다. 타입 오류는 잡지 못한다.
 2. **LUT와 엔진**: `python3 Tools/check/engine.py`
    - 최대 계단 0.14 이하(크면 색 경계가 얼룩짐), 회색 역전 0, 메모리 오류 없음
-3. **눈으로 비교**: `node Tools/check/compare.js 출력.png LUT/이전.cube,LUT/새.cube 사진.png,사진.png`
+3. **눈으로 비교**: `node Tools/check/compare.js 출력.png LUT/이전.cube,LUT/새.cube $HOME/ameliecam-photos/friends2.jpg,$HOME/ameliecam-photos/street.jpg`
    - 얼굴, 밤, 실내, 풍경을 고루 본다. 피부색이 물들지 않는지, 어두운 곳이 얼룩지지 않는지 확인한다.
 4. **화면 배치**: `Wireframe.html`을 고쳐 크롬 헤드리스로 캡처해 확인한다. 모형을 보낼 때는 실제 화면이 아니라고 밝힌다.
 5. `git diff --check`
