@@ -16,6 +16,8 @@ struct CameraScreen: View {
         GeometryReader { screen in
             let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
             VStack(spacing: 0) {
+                versionPicker
+                    .padding(.bottom, 12)
                 viewfinder
                     .frame(maxHeight: height * Self.viewfinderShare)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -46,27 +48,19 @@ struct CameraScreen: View {
         }
     }
 
+    /// 필름 버전. 프리뷰를 보면서 바로 비교할 수 있게 프리뷰 위에 둔다.
+    private var versionPicker: some View {
+        CapsulePicker(options: Array(Film.luts.indices), selection: model.shot.version, width: 52,
+                      title: { "V\($0 + 1)" }, label: { "필름 버전 \($0 + 1)" },
+                      select: { model.select(version: $0) })
+            .disabled(model.status != .ready)
+    }
+
     private var ratioPicker: some View {
-        HStack(spacing: 0) {
-            ForEach(FrameRatio.allCases) { ratio in
-                let selected = model.ratio == ratio
-                Button {
-                    focusMark = nil
-                    model.select(ratio)
-                } label: {
-                    Text(ratio.rawValue)
-                        .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
-                        .frame(width: 64, height: 44)
-                        .background { Capsule().fill(.white.opacity(selected ? 0.18 : 0)).padding(4) }
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("비율 \(ratio.rawValue)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .background(controlRim, in: Capsule())
-        .disabled(model.status != .ready)
+        CapsulePicker(options: FrameRatio.allCases, selection: model.shot.ratio, width: 64,
+                      title: { $0.rawValue }, label: { "비율 \($0.rawValue)" },
+                      select: { focusMark = nil; model.select($0) })
+            .disabled(model.status != .ready)
     }
 
     private var viewfinder: some View {
@@ -94,9 +88,9 @@ struct CameraScreen: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .aspectRatio(model.ratio.portraitAspect, contentMode: .fit)
+            .aspectRatio(model.shot.ratio.portraitAspect, contentMode: .fit)
             .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-            .animation(.easeInOut(duration: 0.25), value: model.ratio)
+            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
             .contentShape(Rectangle())
             .onTapGesture { location in
                 guard model.focus(at: location) else { return }
@@ -193,6 +187,35 @@ struct CameraScreen: View {
 
 /// 버튼 바탕색. 화면 아래쪽은 배경이 어두워 검은색 대신 옅은 흰색을 쓴다.
 private let controlRim = Color.white.opacity(0.12)
+
+/// 하나를 고르는 알약 모양 토글. 버전과 비율이 함께 쓴다.
+private struct CapsulePicker<Option: Hashable>: View {
+    let options: [Option]
+    let selection: Option
+    let width: CGFloat
+    let title: (Option) -> String
+    let label: (Option) -> String
+    let select: (Option) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                let selected = option == selection
+                Button { select(option) } label: {
+                    Text(title(option))
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
+                        .frame(width: width, height: 44)
+                        .background { Capsule().fill(.white.opacity(selected ? 0.18 : 0)).padding(4) }
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(label(option))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .background(controlRim, in: Capsule())
+    }
+}
 
 /// 옅은 원 안에 한 겹 작은 원이 들어간 버튼 모양. 찍은 사진, 셔터, 격자가 함께 쓴다.
 private struct RoundControl<Content: View>: View {

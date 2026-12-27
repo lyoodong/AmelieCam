@@ -10,19 +10,21 @@ final class CameraModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var thumbnail: UIImage?
     @Published private(set) var iconAngle: Double = 0
-    @Published private(set) var ratio: FrameRatio = .fourThree
+    @Published private(set) var shot: ShotSettings
     /// 이 앱으로 찍은 사진. 최신순.
     @Published private(set) var photos = PhotoStore.all()
     @Published var message: String?
 
     /// 프리뷰의 입자 무늬가 1초에 바뀌는 횟수.
     private nonisolated static let previewGrainRate = 6.0
+    /// 버전이 늘어나면 키가 바뀌어 새 버전부터 보여 준다.
+    private static let versionKey = "versionOf\(Film.luts.count)"
 
     let preview: PreviewView
     let backdrop = Backdrop()
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
-    private let settings = PreviewSettings()
+    private let settings: PreviewSettings
     private let photoQueue = DispatchQueue(label: "camera.photo", qos: .userInitiated)
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
@@ -35,7 +37,13 @@ final class CameraModel: ObservableObject {
         let preview = PreviewView()
         self.processor = processor
         self.preview = preview
-        let settings = self.settings
+        var shot = ShotSettings()
+        if let saved = UserDefaults.standard.object(forKey: Self.versionKey) as? Int, Film.luts.indices.contains(saved) {
+            shot.version = saved
+        }
+        self.shot = shot
+        let settings = PreviewSettings(shot)
+        self.settings = settings
         let backdrop = self.backdrop
 
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
@@ -46,7 +54,7 @@ final class CameraModel: ObservableObject {
             let seed = UInt32(truncatingIfNeeded: Int(now * Self.previewGrainRate))
             let samplesBackdrop = now - lastSample >= Backdrop.interval
             if samplesBackdrop { lastSample = now }
-            guard let frame = processor.preview(image, ratio: settings.get(), seed: seed,
+            guard let frame = processor.preview(image, shot: settings.get(), seed: seed,
                                                 samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
@@ -57,9 +65,9 @@ final class CameraModel: ObservableObject {
             DispatchQueue.main.async { self?.isBusy = false }
         }
         let photoQueue = self.photoQueue
-        service.onPhoto = { [weak self] result, ratio in
+        service.onPhoto = { [weak self] result, shot in
             photoQueue.async {
-                let outcome = Self.develop(result, ratio: ratio, processor: processor)
+                let outcome = Self.develop(result, shot: shot, processor: processor)
                 DispatchQueue.main.async { self?.finish(outcome) }
             }
         }
@@ -91,12 +99,18 @@ final class CameraModel: ObservableObject {
     func shoot() {
         guard status == .ready, !isBusy else { return }
         isBusy = true
-        service.capture(ratio: ratio, rotationAngle: captureAngle)
+        service.capture(shot, rotationAngle: captureAngle)
     }
 
     func select(_ ratio: FrameRatio) {
-        self.ratio = ratio
-        settings.set(ratio)
+        shot.ratio = ratio
+        settings.set(shot)
+    }
+
+    func select(version: Int) {
+        shot.version = version
+        settings.set(shot)
+        UserDefaults.standard.set(version, forKey: Self.versionKey)
     }
 
     /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.
@@ -173,11 +187,11 @@ final class CameraModel: ObservableObject {
     }
 
     /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장 → 앱 안 목록에 추가.
-    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, ratio: FrameRatio,
+    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, shot: ShotSettings,
                                             processor: FilmGradeProcessor) -> Result<SavedPhoto, DevelopError> {
         guard case .success(let photo) = result else { return .failure(.capture) }
         guard let data = photo.fileDataRepresentation(),
-              let output = processor.encodePhoto(data, metadata: photo.metadata, ratio: ratio) else {
+              let output = processor.encodePhoto(data, metadata: photo.metadata, shot: shot) else {
             return .failure(.process)
         }
 

@@ -6,7 +6,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     enum CaptureError: Error { case cameraUnavailable }
 
     var onFrame: ((CIImage) -> Void)?
-    var onPhoto: ((Result<AVCapturePhoto, Error>, FrameRatio) -> Void)?
+    var onPhoto: ((Result<AVCapturePhoto, Error>, ShotSettings) -> Void)?
     var onCaptureFinished: (() -> Void)?
 
     private let session = AVCaptureSession()
@@ -15,8 +15,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private let sessionQueue = DispatchQueue(label: "camera.session")
     private let videoQueue = DispatchQueue(label: "camera.video", qos: .userInteractive)
     private var input: AVCaptureDeviceInput?
-    /// 셔터를 누른 순간의 비율. 처리 중에 비율을 바꿔도 찍은 사진에는 영향이 없다.
-    private var pendingRatio: FrameRatio = .fourThree
+    private var pendingShot = ShotSettings()
 
     func start(completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
         sessionQueue.async { [self] in
@@ -36,17 +35,17 @@ final class CaptureService: NSObject, @unchecked Sendable {
         }
     }
 
-    func capture(ratio: FrameRatio, rotationAngle: CGFloat) {
+    func capture(_ shot: ShotSettings, rotationAngle: CGFloat) {
         sessionQueue.async { [self] in
             guard session.isRunning, let connection = photoOutput.connection(with: .video), connection.isActive else {
-                onPhoto?(.failure(CaptureError.cameraUnavailable), ratio)
+                onPhoto?(.failure(CaptureError.cameraUnavailable), shot)
                 onCaptureFinished?()
                 return
             }
             if connection.isVideoRotationAngleSupported(rotationAngle) {
                 connection.videoRotationAngle = rotationAngle
             }
-            pendingRatio = ratio
+            pendingShot = shot
 
             let settings = photoOutput.availablePhotoCodecTypes.contains(.hevc)
                 ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
@@ -150,9 +149,9 @@ extension CaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
 extension CaptureService: AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         if let error {
-            onPhoto?(.failure(error), pendingRatio)
+            onPhoto?(.failure(error), pendingShot)
         } else {
-            onPhoto?(.success(photo), pendingRatio)
+            onPhoto?(.success(photo), pendingShot)
         }
     }
 

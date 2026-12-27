@@ -13,14 +13,15 @@ final class FilmGradeProcessor: @unchecked Sendable {
     }
 
     private static let previewLongEdge: CGFloat = 1080
-    private let engine: FilmEngine = {
+    /// `Film.luts`와 같은 순서. 버전을 바로 바꿀 수 있게 모두 읽어 둔다.
+    private let engines = Film.luts.map { name -> FilmEngine in
         // 앱에 포함된 필수 자원이므로 없으면 빌드 구성 오류다.
-        guard let url = Bundle.main.url(forResource: Film.lut, withExtension: "cube"),
+        guard let url = Bundle.main.url(forResource: name, withExtension: "cube"),
               let cube = try? Data(contentsOf: url), let engine = FilmEngine(cube: cube) else {
-            fatalError("\(Film.lut).cube를 읽을 수 없습니다")
+            fatalError("\(name).cube를 읽을 수 없습니다")
         }
         return engine
-    }()
+    }
     private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
     private let context = CIContext(options: [
         .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!,
@@ -28,11 +29,11 @@ final class FilmGradeProcessor: @unchecked Sendable {
     ])
 
     /// `seed`가 바뀔 때마다 그레인 무늬가 바뀐다.
-    func preview(_ image: CIImage, ratio: FrameRatio, seed: UInt32, samplesBackdrop: Bool) -> Preview? {
+    func preview(_ image: CIImage, shot: ShotSettings, seed: UInt32, samplesBackdrop: Bool) -> Preview? {
         let scale = min(1, Self.previewLongEdge / max(image.extent.width, image.extent.height))
         let source = pixels(from: image, scale: scale)
-        let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: ratio)
-        guard let result = engine.render(source, crop: crop, seed: seed),
+        let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
+        guard let result = engines[shot.version].render(source, crop: crop, seed: seed),
               let graded = result.makeImage(colorSpace: colorSpace) else { return nil }
         let width = CGFloat(source.width), height = CGFloat(source.height)
         let visibleCrop = CGRect(
@@ -43,11 +44,11 @@ final class FilmGradeProcessor: @unchecked Sendable {
     }
 
     /// 룩을 적용하고 크롭해 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
-    func encodePhoto(_ photoData: Data, metadata: [String: Any], ratio: FrameRatio) -> Data? {
+    func encodePhoto(_ photoData: Data, metadata: [String: Any], shot: ShotSettings) -> Data? {
         guard let input = CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         let source = pixels(from: input, scale: 1)
-        let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: ratio)
-        guard let graded = engine.render(source, crop: crop, seed: FG_PHOTO_SEED)?
+        let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
+        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED)?
             .makeImage(colorSpace: colorSpace) else {
             return nil
         }

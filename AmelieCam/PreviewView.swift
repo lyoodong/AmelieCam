@@ -1,21 +1,23 @@
 import SwiftUI
 import UIKit
 
-/// 메인 스레드가 바꾸고 비디오 큐가 읽는 프리뷰 비율.
+/// 메인 스레드가 바꾸고 비디오 큐가 읽는 프리뷰 설정.
 final class PreviewSettings: @unchecked Sendable {
     private let lock = NSLock()
-    private var ratio: FrameRatio = .fourThree
+    private var shot: ShotSettings
 
-    func set(_ ratio: FrameRatio) {
+    init(_ shot: ShotSettings) { self.shot = shot }
+
+    func set(_ shot: ShotSettings) {
         lock.lock()
         defer { lock.unlock() }
-        self.ratio = ratio
+        self.shot = shot
     }
 
-    func get() -> FrameRatio {
+    func get() -> ShotSettings {
         lock.lock()
         defer { lock.unlock() }
-        return ratio
+        return shot
     }
 }
 
