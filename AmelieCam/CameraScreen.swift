@@ -10,13 +10,20 @@ struct CameraScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 0)
+            ratioPicker
             viewfinder
-            Spacer(minLength: 0)
-            controls
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            lookTitle
+            lookPicker
+                .padding(.vertical, 12)
+            shutterRow
         }
+        .padding(.top, 8)
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
+        .background { BackdropView(backdrop: model.backdrop).ignoresSafeArea() }
         .task(id: scenePhase) {
             switch scenePhase {
             case .active: await model.activate()
@@ -37,21 +44,48 @@ struct CameraScreen: View {
         }
     }
 
+    private var ratioPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(FrameRatio.allCases) { ratio in
+                let selected = model.shot.ratio == ratio
+                Button {
+                    focusMark = nil
+                    model.select(ratio)
+                } label: {
+                    Text(ratio.rawValue)
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
+                        .frame(width: 64, height: 44)
+                        .background { Capsule().fill(.white.opacity(selected ? 0.18 : 0)).padding(4) }
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("비율 \(ratio.rawValue)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .background(.black.opacity(0.25), in: Capsule())
+        .disabled(model.status != .ready)
+    }
+
     private var viewfinder: some View {
         PreviewContainer(view: model.preview)
-            .aspectRatio(2 / 3, contentMode: .fit)
+            .background(.white.opacity(0.06))
             .opacity(model.isBusy ? 0.35 : 1)
             .animation(.easeOut(duration: 0.12), value: model.isBusy)
             .overlay { statusOverlay }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
                 if let focusMark {
                     RoundedRectangle(cornerRadius: 4)
-                        .stroke(Palette.gold, lineWidth: 1.5)
+                        .stroke(.white, lineWidth: 1.5)
                         .frame(width: 68, height: 68)
                         .position(focusMark)
                         .allowsHitTesting(false)
                 }
             }
+            .aspectRatio(model.shot.ratio.portraitAspect, contentMode: .fit)
+            .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
             .contentShape(Rectangle())
             .onTapGesture { location in
                 guard model.focus(at: location) else { return }
@@ -68,7 +102,7 @@ struct CameraScreen: View {
     private var statusOverlay: some View {
         switch model.status {
         case .starting:
-            ProgressView().tint(Palette.gold)
+            ProgressView().tint(.white)
         case .ready:
             EmptyView()
         case .denied:
@@ -77,8 +111,9 @@ struct CameraScreen: View {
                 Button("설정 열기") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
+                .foregroundStyle(.black)
                 .buttonStyle(.borderedProminent)
-                .tint(Palette.red)
+                .tint(.white)
             }
         case .unavailable:
             Text("카메라를 사용할 수 없습니다.\n실제 아이폰에서 실행해 주세요.")
@@ -86,49 +121,64 @@ struct CameraScreen: View {
         }
     }
 
-    private var controls: some View {
-        VStack(spacing: 12) {
-            lookPicker
-            versionButton
-            HStack {
-                lastPhoto.frame(maxWidth: .infinity)
-                shutter
-                flipButton.frame(maxWidth: .infinity)
+    /// 곡 제목과 가수처럼, 고른 룩과 그 아래 버전.
+    private var lookTitle: some View {
+        let version = model.shot.version
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(model.shot.look.title)
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Button { showsVersions = true } label: {
+                Text(version.isLatest ? version.name : "\(version.name) · 지난 버전")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.65))
+                    .padding(.vertical, 4)
+                    .frame(minWidth: 44, alignment: .leading)
+                    .contentShape(Rectangle().inset(by: -8))
             }
+            .accessibilityLabel("버전 기록, 현재 \(version.name)")
         }
-        .padding(.bottom, 24)
-        .disabled(model.status != .ready)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
     }
 
     private var lookPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(Look.allCases) { look in
-                    let selected = model.shot.look == look
-                    Button { model.select(look) } label: {
-                        Text(look.title)
-                            .font(.footnote.weight(selected ? .bold : .regular))
-                            .foregroundStyle(selected ? Palette.gold : .white.opacity(0.75))
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Look.allCases) { look in
+                        let selected = model.shot.look == look
+                        Button {
+                            model.select(look)
+                            withAnimation { proxy.scrollTo(look, anchor: .center) } // 고른 룩이 잘려 보이지 않게
+                        } label: {
+                            Text(look.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(selected ? Color.black : .white)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 36)
+                                .background(.white.opacity(selected ? 1 : 0.12), in: Capsule())
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
+                .padding(.horizontal, 20)
             }
-            .padding(.horizontal, 12)
         }
+        .disabled(model.status != .ready)
     }
 
-    /// 지난 버전으로 찍는 중이면 금색으로 알린다.
-    private var versionButton: some View {
-        let version = model.shot.version
-        return Button { showsVersions = true } label: {
-            Text(version.isLatest ? "\(version.name) · 최신" : "\(version.name) · 지난 버전")
-                .font(.footnote.weight(.semibold).monospacedDigit())
-                .foregroundStyle(version.isLatest ? .white.opacity(0.75) : Palette.gold)
-                .frame(minWidth: 72, minHeight: 44)
+    private var shutterRow: some View {
+        ZStack {
+            shutter
+            lastPhoto.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .accessibilityLabel("버전 기록, 현재 \(version.name)")
+        .padding(.horizontal, 20)
+        .disabled(model.status != .ready)
     }
 
     private var lastPhoto: some View {
@@ -136,37 +186,30 @@ struct CameraScreen: View {
             if let thumbnail = model.thumbnail {
                 Image(uiImage: thumbnail).resizable().scaledToFill()
             } else {
-                Color.white.opacity(0.08)
+                Color.white.opacity(0.12)
             }
         }
         .frame(width: 52, height: 52)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .modifier(Upright(angle: model.iconAngle))
         .accessibilityLabel(model.thumbnail == nil ? "촬영한 사진 없음" : "마지막으로 저장한 사진")
     }
 
     private var shutter: some View {
         Button(action: model.shoot) {
-            Circle()
-                .fill(Palette.red)
-                .frame(width: 64, height: 64)
-                .padding(5)
-                .overlay(Circle().stroke(Palette.gold, lineWidth: 3))
+            Circle().fill(.white).frame(width: 76, height: 76)
         }
+        .buttonStyle(ShutterStyle())
         .disabled(model.isBusy)
         .accessibilityLabel("촬영")
     }
+}
 
-    private var flipButton: some View {
-        Button(action: model.switchCamera) {
-            Image(systemName: "arrow.triangle.2.circlepath.camera")
-                .font(.title2)
-                .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
-                .modifier(Upright(angle: model.iconAngle))
-        }
-        .disabled(model.isBusy)
-        .accessibilityLabel("전면·후면 카메라 전환")
+private struct ShutterStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -183,7 +226,6 @@ private struct VersionList: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(version.name)
                             .font(.headline.monospacedDigit())
-                            .foregroundStyle(Palette.gold)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(version.title).font(.subheadline.weight(.semibold))
                             Text(version.detail).font(.footnote).foregroundStyle(.secondary)
@@ -191,7 +233,7 @@ private struct VersionList: View {
                         }
                         Spacer(minLength: 0)
                         if version.id == selected {
-                            Image(systemName: "checkmark").foregroundStyle(Palette.gold)
+                            Image(systemName: "checkmark")
                         }
                     }
                     .contentShape(Rectangle())
@@ -218,9 +260,4 @@ private struct Upright: ViewModifier {
             .rotationEffect(.degrees(angle))
             .animation(.easeInOut(duration: 0.25), value: angle)
     }
-}
-
-private enum Palette {
-    static let gold = Color(red: 0.93, green: 0.78, blue: 0.42)
-    static let red = Color(red: 0.70, green: 0.11, blue: 0.11)
 }

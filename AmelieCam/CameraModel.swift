@@ -14,6 +14,7 @@ final class CameraModel: ObservableObject {
     @Published var message: String?
 
     let preview: PreviewView
+    let backdrop = Backdrop()
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
     private let settings = PreviewSettings()
@@ -30,18 +31,22 @@ final class CameraModel: ObservableObject {
         self.processor = processor
         self.preview = preview
         let settings = self.settings
+        let backdrop = self.backdrop
 
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
-        var frameCount: UInt32 = 0
-        service.onFrame = { [weak preview] image in
-            frameCount &+= 1
+        var lastSample = 0.0
+        service.onFrame = { [weak preview, weak backdrop] image in
             let shot = settings.get()
+            let now = ProcessInfo.processInfo.systemUptime
             // 같은 seed면 입자 무늬가 그대로 멈춰 있다.
-            let seed = shot.version.previewGrainRate.map {
-                UInt32(truncatingIfNeeded: Int(ProcessInfo.processInfo.systemUptime * $0))
-            } ?? frameCount
-            guard let frame = processor.preview(image, shot: shot, seed: seed) else { return }
-            DispatchQueue.main.async { preview?.show(frame) }
+            let seed = UInt32(truncatingIfNeeded: Int(now * shot.version.previewGrainRate))
+            let samplesBackdrop = now - lastSample >= Backdrop.interval
+            if samplesBackdrop { lastSample = now }
+            guard let frame = processor.preview(image, shot: shot, seed: seed, samplesBackdrop: samplesBackdrop) else { return }
+            DispatchQueue.main.async {
+                preview?.show(frame)
+                if let colors = frame.backdrop { backdrop?.update(colors) }
+            }
         }
         service.onCaptureFinished = { [weak self] in
             DispatchQueue.main.async { self?.isBusy = false }
@@ -83,23 +88,13 @@ final class CameraModel: ObservableObject {
         service.capture(shot: shot, rotationAngle: captureAngle)
     }
 
-    func switchCamera() {
-        guard status == .ready, !isBusy else { return }
-        isBusy = true
-        service.switchCamera { [weak self] result in
-            DispatchQueue.main.async {
-                self?.isBusy = false
-                if case .success = result {
-                    self?.cameraChanged(result)
-                } else {
-                    self?.message = "카메라를 전환하지 못했습니다."
-                }
-            }
-        }
-    }
-
     func select(_ look: Look) {
         shot.look = look
+        settings.set(shot: shot)
+    }
+
+    func select(_ ratio: FrameRatio) {
+        shot.ratio = ratio
         settings.set(shot: shot)
     }
 
@@ -108,7 +103,7 @@ final class CameraModel: ObservableObject {
         settings.set(shot: shot)
     }
 
-    /// 초점을 맞췄으면 true. 레터박스를 누르면 false.
+    /// 초점을 맞췄으면 true.
     func focus(at location: CGPoint) -> Bool {
         guard status == .ready, let point = preview.imagePoint(at: location) else { return false }
         service.focus(at: point)
@@ -125,12 +120,11 @@ final class CameraModel: ObservableObject {
         status = .ready
 
         let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
-        let isFront = device.position == .front
         rotation = coordinator
         rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelCapture,
                                                   options: [.initial, .new]) { [weak self] coordinator, _ in
             let angle = coordinator.videoRotationAngleForHorizonLevelCapture
-            DispatchQueue.main.async { self?.rotationChanged(angle, isFront: isFront) }
+            DispatchQueue.main.async { self?.rotationChanged(angle) }
         }
 
         if let subjectObserver { NotificationCenter.default.removeObserver(subjectObserver) }
@@ -139,10 +133,10 @@ final class CameraModel: ObservableObject {
         ) { [service] _ in service.resetFocus() }
     }
 
-    private func rotationChanged(_ angle: CGFloat, isFront: Bool) {
+    private func rotationChanged(_ angle: CGFloat) {
         captureAngle = angle
         // 화면은 세로 고정이므로 아이콘만 중력 방향으로 돌린다. (270° → -180°)
-        iconAngle = Double(isFront ? angle - 90 : 90 - angle)
+        iconAngle = Double(90 - angle)
     }
 
     private func finish(_ outcome: Result<CGImage?, DevelopError>) {

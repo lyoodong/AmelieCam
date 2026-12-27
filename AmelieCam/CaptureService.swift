@@ -15,13 +15,12 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private let sessionQueue = DispatchQueue(label: "camera.session")
     private let videoQueue = DispatchQueue(label: "camera.video", qos: .userInteractive)
     private var input: AVCaptureDeviceInput?
-    private var outputsReady = false
     private var pendingShot = ShotSettings()
 
     func start(completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
         sessionQueue.async { [self] in
             do {
-                if input == nil { try configure(position: .back) }
+                if input == nil { try configure() }
                 if !session.isRunning { session.startRunning() }
                 completion(.success(input!.device))
             } catch {
@@ -33,18 +32,6 @@ final class CaptureService: NSObject, @unchecked Sendable {
     func stop() {
         sessionQueue.async { [self] in
             if session.isRunning { session.stopRunning() }
-        }
-    }
-
-    func switchCamera(completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
-        sessionQueue.async { [self] in
-            guard let current = input else { return completion(.failure(CaptureError.cameraUnavailable)) }
-            do {
-                try configure(position: current.device.position == .back ? .front : .back)
-                completion(.success(input!.device))
-            } catch {
-                completion(.failure(error))
-            }
         }
     }
 
@@ -80,57 +67,39 @@ final class CaptureService: NSObject, @unchecked Sendable {
 
     // MARK: - 구성
 
-    private func configure(position: AVCaptureDevice.Position) throws {
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {
+    private func configure() throws {
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
             throw CaptureError.cameraUnavailable
         }
         let newInput = try AVCaptureDeviceInput(device: device)
-        let oldInput = input
 
         session.beginConfiguration()
         do {
             defer { session.commitConfiguration() }
             if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo }
-            if let oldInput { session.removeInput(oldInput) }
-            guard session.canAddInput(newInput) else {
-                if let oldInput { session.addInput(oldInput) }
+            guard session.canAddInput(newInput) else { throw CaptureError.cameraUnavailable }
+            session.addInput(newInput)
+            guard session.canAddOutput(photoOutput), session.canAddOutput(videoOutput) else {
+                session.removeInput(newInput)
                 throw CaptureError.cameraUnavailable
             }
-            session.addInput(newInput)
-            input = newInput
-
-            if !outputsReady {
-                guard session.canAddOutput(photoOutput), session.canAddOutput(videoOutput) else {
-                    session.removeInput(newInput)
-                    input = nil
-                    throw CaptureError.cameraUnavailable
-                }
-                session.addOutput(photoOutput)
-                photoOutput.maxPhotoQualityPrioritization = .speed
-                videoOutput.alwaysDiscardsLateVideoFrames = true
-                videoOutput.videoSettings = [
-                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-                ]
-                videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
-                session.addOutput(videoOutput)
-                outputsReady = true
-            }
-
-            // 입력을 바꾸면 연결도 새로 만들어지므로 매번 다시 설정한다.
-            if let connection = videoOutput.connection(with: .video) {
-                if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
-            }
-            // 셀카도 프리뷰와 저장 사진 모두 좌우 반전하지 않는다.
-            for output in [videoOutput, photoOutput] as [AVCaptureOutput] {
-                guard let connection = output.connection(with: .video), connection.isVideoMirroringSupported else { continue }
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = false
+            session.addOutput(photoOutput)
+            photoOutput.maxPhotoQualityPrioritization = .speed
+            videoOutput.alwaysDiscardsLateVideoFrames = true
+            videoOutput.videoSettings = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+            ]
+            videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
+            session.addOutput(videoOutput)
+            if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
             }
         }
+        input = newInput
         applyFilmDefaults(to: device)
     }
 
-    /// 하이라이트 보호용 -0.3EV와 후면 35mm 환산 화각.
+    /// 하이라이트 보호용 -0.3EV와 35mm 환산 화각.
     private func applyFilmDefaults(to device: AVCaptureDevice) {
         guard (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
@@ -138,8 +107,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         let bias = min(max(-0.3, device.minExposureTargetBias), device.maxExposureTargetBias)
         device.setExposureTargetBias(bias, completionHandler: nil)
 
-        guard device.position == .back else { return }
-        // 3:2 크롭은 긴 변을 그대로 쓰므로 긴 변 화각을 필름 긴 변 36mm(절반 18mm)에 맞춘다.
+        // 두 비율 모두 긴 변을 그대로 쓰므로 긴 변 화각을 필름 긴 변 36mm(절반 18mm)에 맞춘다.
         let halfFOV = CGFloat(device.activeFormat.videoFieldOfView) * .pi / 360
         guard halfFOV > 0 else { return }
         let equivalentFocalLength = 18 / tan(halfFOV)

@@ -26,12 +26,9 @@ typedef struct {
 
 // 버전별 효과 강도. 앱에서 지난 버전으로 되돌릴 때 쓰므로 기존 줄은 고치지 말고 끝에 추가한다.
 // 함께 고칠 곳: LookVersion.swift의 변경 기록.
-enum { FIRST_VERSION = 8 }; // 첫 줄의 버전 번호. v1~v7은 삭제했다.
+enum { FIRST_VERSION = 10 }; // 첫 줄의 버전 번호. v1~v9는 삭제했다.
 static const fg_effects VERSIONS[] = {
-    // 8
-    {0.78f, 0.43f, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f, 0, 0.6f, 2.5f, {0.16f, 0.13f, 0.07f}, {0.30f, 0.06f, 0.01f},
-     {0, 0, 0}, {0, 0, 0}, {0, 0, 0}},
-    // 9
+    // 10
     {0.78f, 0.43f, 3.1f, 0.64f, 0.0120f, 0.23f, 0.28f, 0.5f, 0.50f, 2.08f, {0.195f, 0.155f, 0.085f}, {0.28f, 0.065f, 0.015f},
      {-0.025f, -0.024f, -0.007f}, {0.118f, 0.068f, 0.002f}, {0, 0, -0.025f}},
 };
@@ -266,12 +263,12 @@ fg_rect fg_crop(int32_t width, int32_t height, int32_t scope, int32_t sideways) 
     return r;
 }
 
-fg_rect fg_crop_35mm(int32_t width, int32_t height) {
+fg_rect fg_crop_ratio(int32_t width, int32_t height, int32_t long_side, int32_t short_side) {
     int32_t portrait = height > width;
     int64_t longer = portrait ? height : width, shorter = portrait ? width : height;
-    // 3:2보다 길쭉하면 긴 변을, 아니면 짧은 변을 자른다.
-    if (longer * 2 > shorter * 3) longer = shorter * 3 / 2;
-    else shorter = longer * 2 / 3;
+    // 비율보다 길쭉하면 긴 변을, 아니면 짧은 변을 자른다.
+    if (longer * short_side > shorter * long_side) longer = shorter * long_side / short_side;
+    else shorter = longer * short_side / long_side;
     fg_rect r = {0, 0, 0, 0};
     r.width = clampi((int32_t)(portrait ? shorter : longer), 1, width);
     r.height = clampi((int32_t)(portrait ? longer : shorter), 1, height);

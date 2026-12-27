@@ -24,8 +24,9 @@ final class PreviewView: UIView {
 
     init() {
         super.init(frame: .zero)
-        backgroundColor = .black
-        layer.contentsGravity = .resizeAspect // 남는 영역이 레터박스가 된다
+        // 비율을 바꾸는 동안에도 틈이 보이지 않게 채운다. 평소에는 뷰와 이미지의 비율이 같다.
+        layer.contentsGravity = .resizeAspectFill
+        layer.masksToBounds = true
     }
 
     @available(*, unavailable)
@@ -39,14 +40,13 @@ final class PreviewView: UIView {
         CATransaction.commit()
     }
 
-    /// 뷰 좌표를 크롭 전 프리뷰 이미지의 0~1 좌표로 바꾼다. 레터박스를 누르면 nil.
+    /// 뷰 좌표를 크롭 전 프리뷰 이미지의 0~1 좌표로 바꾼다. 아직 이미지가 없으면 nil.
     func imagePoint(at location: CGPoint) -> CGPoint? {
         guard let current, bounds.width > 0, bounds.height > 0 else { return nil }
         let width = CGFloat(current.image.width), height = CGFloat(current.image.height)
-        let fit = min(bounds.width / width, bounds.height / height)
-        let area = CGRect(x: bounds.midX - width * fit / 2, y: bounds.midY - height * fit / 2,
-                          width: width * fit, height: height * fit)
-        guard area.contains(location) else { return nil }
+        let scale = max(bounds.width / width, bounds.height / height)
+        let area = CGRect(x: bounds.midX - width * scale / 2, y: bounds.midY - height * scale / 2,
+                          width: width * scale, height: height * scale)
         let crop = current.visibleCrop
         return CGPoint(x: crop.minX + (location.x - area.minX) / area.width * crop.width,
                        y: crop.minY + (location.y - area.minY) / area.height * crop.height)
