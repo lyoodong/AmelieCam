@@ -1,12 +1,12 @@
 // 사진을 여러 LUT로 처리해 옆으로 나란히 붙인 PNG를 만든다. 룩을 고칠 때 눈으로 비교하는 용도.
-// 사용법: node Tools/check/compare.js 출력.png 이전.cube,새.cube 사진.png,사진.png [zig 경로]
+// 사용법: node Tools/check/compare.js 출력.png 이전.cube,새.cube 사진.png,사진.png
 const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
 const { PNG } = require('pngjs');
-const [output, luts, photos, zig = 'zig'] = process.argv.slice(2), root = path.join(__dirname, '../..');
+const [output, luts, photos] = process.argv.slice(2), root = path.join(__dirname, '../..');
 const WIDTH = 460, GAP = 8, folder = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
 try {
   const render = path.join(folder, 'render');
-  execFileSync(zig, ['cc', '-O3', '-I', path.join(root, 'AmelieCam'), path.join(__dirname, 'render.c'),
+  execFileSync('gcc', ['-O3', '-I', path.join(root, 'AmelieCam'), path.join(__dirname, 'render.c'),
     path.join(root, 'AmelieCam/film_engine.c'), '-o', render]);
   const sources = photos.split(',').map((file, i) => {
     const image = PNG.sync.read(fs.readFileSync(file)), raw = path.join(folder, `${i}.rgba`);

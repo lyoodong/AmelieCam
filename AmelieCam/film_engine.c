@@ -250,19 +250,6 @@ void fg_destroy(fg_engine *engine) {
 
 // ---- 구도 ----
 
-fg_rect fg_crop(int32_t width, int32_t height, int32_t scope, int32_t sideways) {
-    fg_rect r = {0, 0, width, height};
-    if (!scope) return r;
-    if (sideways) {
-        r.width = clampi((int32_t)((int64_t)height * 100 / 239), 1, width);
-        r.x = (width - r.width) / 2;
-    } else {
-        r.height = clampi((int32_t)((int64_t)width * 100 / 239), 1, height);
-        r.y = (height - r.height) / 2;
-    }
-    return r;
-}
-
 fg_rect fg_crop_ratio(int32_t width, int32_t height, int32_t long_side, int32_t short_side) {
     int32_t portrait = height > width;
     int64_t longer = portrait ? height : width, shorter = portrait ? width : height;

@@ -1,5 +1,5 @@
-// 엔진을 명령줄에서 돌린다. engine.py와 compare.js가 컴파일해서 쓴다.
-// 사용법: render 룩.cube 긴변 짧은변 (입력.rgba 폭 높이 출력)...   긴변이 0이면 시험 페이지와 같은 크롭
+// 앱의 엔진을 명령줄에서 돌린다. engine.py와 compare.js가 컴파일해서 쓴다.
+// 사용법: render 룩.cube 긴변 짧은변 (입력.rgba 폭 높이 출력)...
 // 출력: 폭(int32) 높이(int32) RGBA8
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +29,7 @@ int main(int count, char **args) {
         int width = atoi(args[i + 1]), height = atoi(args[i + 2]);
         uint8_t *source = read_file(args[i], &size);
         if (!source || size != (size_t)width * height * 4) return 3;
-        fg_rect crop = long_side ? fg_crop_ratio(width, height, long_side, short_side) : fg_crop(width, height, 0, 0);
+        fg_rect crop = fg_crop_ratio(width, height, long_side, short_side);
         uint8_t *result = malloc((size_t)crop.width * crop.height * 4);
         fg_job *job = fg_job_create(engine, source, width, height, crop, result, FG_PHOTO_SEED);
         if (!job) return 4;

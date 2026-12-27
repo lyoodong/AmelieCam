@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """LUT와 엔진을 검사한다.
 
-사용법: python3 Tools/check/engine.py [zig 실행 파일 경로]
+사용법: python3 Tools/check/engine.py
 1. 모든 LUT의 최대 계단(이웃 격자점 차이, 크면 색 경계가 얼룩진다)과 회색 밝기 역전
 2. 메모리·정의되지 않은 동작 검사를 켠 엔진으로 모든 LUT 실행 (gcc 필요)
-3. PC용 엔진과 시험 페이지(wasm)의 결과가 바이트까지 같은지 비교
 """
 import pathlib
 import random
@@ -14,7 +13,6 @@ import tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent.parent
 here = root / "Tools/check"
-zig = sys.argv[1] if len(sys.argv) > 1 else "zig"
 WIDTH, HEIGHT = 480, 360
 MAX_STEP = 0.14  # 지금까지 실사진에서 얼룩이 없던 최댓값은 아멜리에 4의 0.135
 failed = False
@@ -54,11 +52,8 @@ with tempfile.TemporaryDirectory() as name:
     source.write_bytes(pixels)
 
     code = ["-I", str(root / "AmelieCam"), str(here / "render.c"), str(root / "AmelieCam/film_engine.c")]
-    builds = [subprocess.Popen(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *code,
-                                "-o", str(folder / "safe"), "-lm"]),
-              subprocess.Popen([zig, "cc", "-O3", *code, "-o", str(folder / "native")])]
-    if any([build.wait() for build in builds]):
-        sys.exit("컴파일 실패")
+    subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *code,
+                    "-o", str(folder / "safe")], check=True)
 
     size = [str(WIDTH), str(HEIGHT)]
     for lut in luts:
@@ -67,10 +62,5 @@ with tempfile.TemporaryDirectory() as name:
                                  capture_output=True, text=True)
             if run.returncode:
                 report(False, f"{lut.stem} {ratio}: {run.stderr[:600]}")
-        subprocess.run([folder / "native", lut, "0", "0", source, *size, folder / f"{lut.stem}.native"], check=True)
     report(not failed, "메모리·정의되지 않은 동작 검사")
-    subprocess.run(["node", here / "wasm.mjs", root / "GradeTester.html", source, *size,
-                    *(item for lut in luts for item in (lut, folder / f"{lut.stem}.wasm"))], check=True)
-    same = [(folder / f"{lut.stem}.native").read_bytes()[8:] == (folder / f"{lut.stem}.wasm").read_bytes() for lut in luts]
-    report(all(same), f"PC용 엔진과 시험 페이지 결과 일치 {sum(same)}/{len(luts)}")
 sys.exit(failed)

@@ -26,7 +26,8 @@
 - 앱 이름의 "어퍼스트로피"는 **&**를 뜻한다: BDNM T&O, BDNM G&R, BDNM P&Y.
 - 영화 제목은 앱 이름, 부제, 키워드, 스크린샷에 쓰지 않는다.
 - 셀카는 없다. 비율은 4:3과 16:9 두 가지다.
-- 같은 픽셀을 넣으면 앱과 윈도우 시험 페이지의 결과가 바이트까지 같아야 한다. 엔진에서 libm과 FMA를 쓰지 않는다.
+- 같은 픽셀을 넣으면 앱과 PC 검사 도구의 결과가 바이트까지 같아야 한다. 엔진에서 libm과 FMA를 쓰지 않는다.
+- 화면을 바꾸면 `Wireframe.html`도 함께 고친다.
 
 ### 말뜻
 사용자는 음성 입력을 자주 써서 오탈자가 많다. 럿 = LUT, 안부 = 암부, 중경상림·중장상림·중경 항민 = 중경삼림, 아멜리아 = 아멜리에, 데뷔 = 대비, 플래딜러스트 = 플랫 일러스트.
@@ -37,29 +38,27 @@
 2. `git status`로 기존 `.cube`가 바뀌지 않았는지 확인
 3. `AmelieCam/Film.swift`의 해당 `luts` 끝에 이름 추가
 4. `project.pbxproj`에 네 곳 추가: PBXBuildFile, PBXFileReference, LUT 그룹, 해당 타깃의 Resources. 빠지면 앱이 켜지자마자 종료된다.
-5. `Tools/build_tester.py`의 `looks`에 추가하고 시험 페이지를 다시 만든다.
-6. `README.md` 표의 버전 범위 수정
+5. `README.md` 표의 버전 범위 수정
 
 ## 테스트 절차
 
-준비(처음 한 번): `cd Tools/check && npm install --no-package-lock`, gcc, [Zig](https://ziglang.org) 0.17. 아래의 `zig`는 실행 파일 경로로 바꿔 쓴다. WSL에서 실행한다.
+준비(처음 한 번): `cd Tools/check && npm install --no-package-lock`, gcc. WSL에서 실행한다.
 
 | 바꾼 것 | 실행할 것 |
 |---|---|
 | Swift, Xcode 프로젝트 | 1 |
-| LUT | 1, 2, 3, 4 |
-| `film_engine.c` | 2, 3, 4 |
-| 화면 배치 | 1, 5 |
+| LUT | 1, 2, 3 |
+| `film_engine.c` | 2, 3 |
+| 화면 배치 | 1, 4 |
 
 1. **문법과 프로젝트 연결**: `node --liftoff-only Tools/check/check.js`
    - Swift 문법, 끊긴 참조, 앱별 LUT·아이콘·이름·스키마를 확인한다. 타입 오류는 잡지 못한다.
-2. **시험 페이지 갱신**: `python3 Tools/build_tester.py zig`
-3. **LUT와 엔진**: `python3 Tools/check/engine.py zig`
-   - 최대 계단 0.14 이하(크면 색 경계가 얼룩짐), 회색 역전 0, 메모리 오류 없음, PC용 엔진과 시험 페이지 결과 일치
-4. **눈으로 비교**: `node Tools/check/compare.js 출력.png LUT/이전.cube,LUT/새.cube 사진.png,사진.png zig`
+2. **LUT와 엔진**: `python3 Tools/check/engine.py`
+   - 최대 계단 0.14 이하(크면 색 경계가 얼룩짐), 회색 역전 0, 메모리 오류 없음
+3. **눈으로 비교**: `node Tools/check/compare.js 출력.png LUT/이전.cube,LUT/새.cube 사진.png,사진.png`
    - 얼굴, 밤, 실내, 풍경을 고루 본다. 피부색이 물들지 않는지, 어두운 곳이 얼룩지지 않는지 확인한다.
-5. **화면 배치**: 같은 수치로 HTML 모형을 그려 크롬 헤드리스로 캡처해 확인한다. 모형을 보낼 때는 실제 화면이 아니라고 밝힌다.
-6. `git diff --check`
+4. **화면 배치**: `Wireframe.html`을 고쳐 크롬 헤드리스로 캡처해 확인한다. 모형을 보낼 때는 실제 화면이 아니라고 밝힌다.
+5. `git diff --check`
 
 WSL에서는 Xcode 빌드와 실제 아이폰 동작을 확인할 수 없다. 보고할 때 확인하지 못했다고 밝힌다. 사용자가 맥에서 pull 받아 `BDNM-TNO`, `BDNM-GNR`, `BDNM-PNY` 스키마로 빌드해 본다.
 

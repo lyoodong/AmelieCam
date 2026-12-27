@@ -1,4 +1,4 @@
-// 아이폰 앱과 윈도우 시험 페이지(WebAssembly)가 함께 쓰는 그레이딩 엔진.
+// 아이폰 앱과 PC 검사 도구(Tools/check)가 함께 쓰는 그레이딩 엔진.
 // 같은 입력 픽셀이면 어느 기기에서나 같은 출력 바이트가 나오도록 기본 연산만 사용한다.
 #ifndef FILM_ENGINE_H
 #define FILM_ENGINE_H
@@ -23,10 +23,7 @@ int32_t fg_latest_version(void);
 fg_engine *fg_create(const char *cube, size_t length, int32_t version);
 void fg_destroy(fg_engine *engine);
 
-// 결과 영역(좌상단 원점). scope=1이면 2.39:1.
-// sideways=1은 폰을 가로로 든 상태의 세로 프리뷰처럼 화면의 가로가 이미지의 세로축일 때.
-fg_rect fg_crop(int32_t width, int32_t height, int32_t scope, int32_t sideways);
-// long_side:short_side 비율의 중앙 크롭. 세로 이미지는 세로가 긴 변이 된다.
+// long_side:short_side 비율의 중앙 크롭(좌상단 원점). 세로 이미지는 세로가 긴 변이 된다.
 fg_rect fg_crop_ratio(int32_t width, int32_t height, int32_t long_side, int32_t short_side);
 
 // src: 크롭 전 RGBA8(Display P3), dst: crop 크기의 RGBA8(Display P3). 줄 사이 여백 없음.
