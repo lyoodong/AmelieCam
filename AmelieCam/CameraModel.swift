@@ -10,8 +10,13 @@ final class CameraModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var thumbnail: UIImage?
     @Published private(set) var iconAngle: Double = 0
-    @Published private(set) var shot = ShotSettings()
+    @Published private(set) var ratio: FrameRatio = .fourThree
+    /// 이 앱으로 찍은 사진. 최신순.
+    @Published private(set) var photos = PhotoStore.all()
     @Published var message: String?
+
+    /// 프리뷰의 입자 무늬가 1초에 바뀌는 횟수.
+    private nonisolated static let previewGrainRate = 6.0
 
     let preview: PreviewView
     let backdrop = Backdrop()
@@ -36,13 +41,13 @@ final class CameraModel: ObservableObject {
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
         var lastSample = 0.0
         service.onFrame = { [weak preview, weak backdrop] image in
-            let shot = settings.get()
             let now = ProcessInfo.processInfo.systemUptime
             // 같은 seed면 입자 무늬가 그대로 멈춰 있다.
-            let seed = UInt32(truncatingIfNeeded: Int(now * shot.version.previewGrainRate))
+            let seed = UInt32(truncatingIfNeeded: Int(now * Self.previewGrainRate))
             let samplesBackdrop = now - lastSample >= Backdrop.interval
             if samplesBackdrop { lastSample = now }
-            guard let frame = processor.preview(image, shot: shot, seed: seed, samplesBackdrop: samplesBackdrop) else { return }
+            guard let frame = processor.preview(image, ratio: settings.get(), seed: seed,
+                                                samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
                 if let colors = frame.backdrop { backdrop?.update(colors) }
@@ -52,12 +57,13 @@ final class CameraModel: ObservableObject {
             DispatchQueue.main.async { self?.isBusy = false }
         }
         let photoQueue = self.photoQueue
-        service.onPhoto = { [weak self] result, shot in
+        service.onPhoto = { [weak self] result, ratio in
             photoQueue.async {
-                let outcome = Self.develop(result, shot: shot, processor: processor)
+                let outcome = Self.develop(result, ratio: ratio, processor: processor)
                 DispatchQueue.main.async { self?.finish(outcome) }
             }
         }
+        refreshThumbnail()
     }
 
     // MARK: - 수명 주기
@@ -85,22 +91,20 @@ final class CameraModel: ObservableObject {
     func shoot() {
         guard status == .ready, !isBusy else { return }
         isBusy = true
-        service.capture(shot: shot, rotationAngle: captureAngle)
-    }
-
-    func select(_ look: Look) {
-        shot.look = look
-        settings.set(shot: shot)
+        service.capture(ratio: ratio, rotationAngle: captureAngle)
     }
 
     func select(_ ratio: FrameRatio) {
-        shot.ratio = ratio
-        settings.set(shot: shot)
+        self.ratio = ratio
+        settings.set(ratio)
     }
 
-    func select(_ version: LookVersion) {
-        shot.version = version
-        settings.set(shot: shot)
+    /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.
+    func remove(_ photo: SavedPhoto) -> Bool {
+        guard (try? PhotoStore.remove(photo)) != nil else { return false }
+        photos.removeAll { $0 == photo }
+        refreshThumbnail()
+        return true
     }
 
     /// 초점을 맞췄으면 true.
@@ -139,12 +143,24 @@ final class CameraModel: ObservableObject {
         iconAngle = Double(90 - angle)
     }
 
-    private func finish(_ outcome: Result<CGImage?, DevelopError>) {
+    private func finish(_ outcome: Result<SavedPhoto, DevelopError>) {
         switch outcome {
-        case .success(let image):
-            if let image { thumbnail = UIImage(cgImage: image) }
+        case .success(let photo):
+            photos.insert(photo, at: 0)
+            refreshThumbnail()
         case .failure(let error):
             message = error.rawValue
+        }
+    }
+
+    private func refreshThumbnail() {
+        guard let latest = photos.first else {
+            thumbnail = nil
+            return
+        }
+        Task {
+            let image = await Task.detached { PhotoStore.image(for: latest, longEdge: 240) }.value
+            if photos.first == latest { thumbnail = image }
         }
     }
 
@@ -153,14 +169,15 @@ final class CameraModel: ObservableObject {
         case process = "사진을 처리하지 못했습니다."
         case permission = "설정에서 사진 추가 권한을 허용해야 저장할 수 있습니다."
         case save = "사진을 저장하지 못했습니다. 저장 공간을 확인해 주세요."
+        case album = "사진 앱에는 저장했지만 앱 안의 목록에는 넣지 못했습니다."
     }
 
-    /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장.
-    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, shot: ShotSettings,
-                                            processor: FilmGradeProcessor) -> Result<CGImage?, DevelopError> {
+    /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장 → 앱 안 목록에 추가.
+    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, ratio: FrameRatio,
+                                            processor: FilmGradeProcessor) -> Result<SavedPhoto, DevelopError> {
         guard case .success(let photo) = result else { return .failure(.capture) }
         guard let data = photo.fileDataRepresentation(),
-              let output = processor.encodePhoto(data, metadata: photo.metadata, shot: shot) else {
+              let output = processor.encodePhoto(data, metadata: photo.metadata, ratio: ratio) else {
             return .failure(.process)
         }
 
@@ -172,11 +189,12 @@ final class CameraModel: ObservableObject {
 
         do {
             try PHPhotoLibrary.shared().performChangesAndWait {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: output.data, options: nil)
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: output, options: nil)
             }
-            return .success(output.thumbnail)
         } catch {
             return .failure(.save)
         }
+        guard let saved = try? PhotoStore.add(output) else { return .failure(.album) }
+        return .success(saved)
     }
 }

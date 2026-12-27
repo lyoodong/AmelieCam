@@ -6,18 +6,16 @@ struct CameraScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var focusMark: CGPoint?
     @State private var focusID = 0
-    @State private var showsVersions = false
+    @State private var showsAlbum = false
+    @AppStorage("showsGrid") private var showsGrid = true
 
     var body: some View {
         VStack(spacing: 0) {
-            ratioPicker
+            topBar
             viewfinder
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
-            lookTitle
-            lookPicker
-                .padding(.vertical, 12)
             shutterRow
         }
         .padding(.top, 8)
@@ -26,15 +24,13 @@ struct CameraScreen: View {
         .background { BackdropView(backdrop: model.backdrop).ignoresSafeArea() }
         .task(id: scenePhase) {
             switch scenePhase {
-            case .active: await model.activate()
+            case .active: if !showsAlbum { await model.activate() }
             case .background: model.deactivate()
             default: break
             }
         }
-        .sheet(isPresented: $showsVersions) {
-            VersionList(selected: model.shot.version.id, select: { model.select($0) })
-                .presentationDetents([.medium, .large])
-                .presentationBackgroundInteraction(.enabled(upThrough: .medium)) // 프리뷰를 보며 비교한다
+        .fullScreenCover(isPresented: $showsAlbum, onDismiss: { Task { await model.activate() } }) {
+            AlbumView(model: model)
         }
         .alert("알림", isPresented: Binding(get: { model.message != nil },
                                           set: { if !$0 { model.message = nil } })) {
@@ -44,10 +40,33 @@ struct CameraScreen: View {
         }
     }
 
+    private var topBar: some View {
+        ZStack {
+            ratioPicker
+            gridToggle.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 20)
+        .disabled(model.status != .ready)
+    }
+
+    private var gridToggle: some View {
+        Button { showsGrid.toggle() } label: {
+            Image(systemName: "squareshape.split.3x3")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(.white.opacity(showsGrid ? 1 : 0.6))
+                .frame(width: 44, height: 44)
+                .background { Circle().fill(.white.opacity(showsGrid ? 0.18 : 0)).padding(4) }
+                .background(.black.opacity(0.25), in: Circle())
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("격자")
+        .accessibilityValue(showsGrid ? "켬" : "끔")
+    }
+
     private var ratioPicker: some View {
         HStack(spacing: 0) {
             ForEach(FrameRatio.allCases) { ratio in
-                let selected = model.shot.ratio == ratio
+                let selected = model.ratio == ratio
                 Button {
                     focusMark = nil
                     model.select(ratio)
@@ -64,7 +83,6 @@ struct CameraScreen: View {
             }
         }
         .background(.black.opacity(0.25), in: Capsule())
-        .disabled(model.status != .ready)
     }
 
     private var viewfinder: some View {
@@ -72,20 +90,28 @@ struct CameraScreen: View {
             .background(.white.opacity(0.06))
             .opacity(model.isBusy ? 0.35 : 1)
             .animation(.easeOut(duration: 0.12), value: model.isBusy)
+            .overlay {
+                if showsGrid, model.status == .ready {
+                    ThirdsGrid()
+                        .stroke(.white.opacity(0.4), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay { statusOverlay }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
                 if let focusMark {
                     RoundedRectangle(cornerRadius: 4)
-                        .stroke(.white, lineWidth: 1.5)
+                        .stroke(Film.gradient, lineWidth: 2)
                         .frame(width: 68, height: 68)
+                        .shadow(color: .black.opacity(0.5), radius: 2) // 비슷한 색 위에서도 보이게
                         .position(focusMark)
                         .allowsHitTesting(false)
                 }
             }
-            .aspectRatio(model.shot.ratio.portraitAspect, contentMode: .fit)
+            .aspectRatio(model.ratio.portraitAspect, contentMode: .fit)
             .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+            .animation(.easeInOut(duration: 0.25), value: model.ratio)
             .contentShape(Rectangle())
             .onTapGesture { location in
                 guard model.focus(at: location) else { return }
@@ -121,78 +147,35 @@ struct CameraScreen: View {
         }
     }
 
-    /// 곡 제목과 가수처럼, 고른 룩과 그 아래 버전.
-    private var lookTitle: some View {
-        let version = model.shot.version
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(model.shot.look.title)
-                .font(.title2.bold())
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Button { showsVersions = true } label: {
-                Text(version.isLatest ? version.name : "\(version.name) · 지난 버전")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.65))
-                    .padding(.vertical, 4)
-                    .frame(minWidth: 44, alignment: .leading)
-                    .contentShape(Rectangle().inset(by: -8))
-            }
-            .accessibilityLabel("버전 기록, 현재 \(version.name)")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-    }
-
-    private var lookPicker: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Look.allCases) { look in
-                        let selected = model.shot.look == look
-                        Button {
-                            model.select(look)
-                            withAnimation { proxy.scrollTo(look, anchor: .center) } // 고른 룩이 잘려 보이지 않게
-                        } label: {
-                            Text(look.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(selected ? Color.black : .white)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 36)
-                                .background(.white.opacity(selected ? 1 : 0.12), in: Capsule())
-                                .padding(.vertical, 4)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-        }
-        .disabled(model.status != .ready)
-    }
-
     private var shutterRow: some View {
         ZStack {
             shutter
-            lastPhoto.frame(maxWidth: .infinity, alignment: .leading)
+            albumButton.frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 20)
-        .disabled(model.status != .ready)
     }
 
-    private var lastPhoto: some View {
-        Group {
-            if let thumbnail = model.thumbnail {
-                Image(uiImage: thumbnail).resizable().scaledToFill()
-            } else {
-                Color.white.opacity(0.12)
+    /// 마지막 사진을 보여 주고, 누르면 찍은 사진 목록을 연다.
+    private var albumButton: some View {
+        Button {
+            guard !model.isBusy else { return } // 촬영이 끝나기 전에 카메라를 멈추지 않는다
+            focusMark = nil
+            model.deactivate() // 목록을 보는 동안 카메라를 쉬게 한다
+            showsAlbum = true
+        } label: {
+            Group {
+                if let thumbnail = model.thumbnail {
+                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                } else {
+                    Color.white.opacity(0.12)
+                }
             }
+            .frame(width: 52, height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .modifier(Upright(angle: model.iconAngle))
         }
-        .frame(width: 52, height: 52)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .modifier(Upright(angle: model.iconAngle))
-        .accessibilityLabel(model.thumbnail == nil ? "촬영한 사진 없음" : "마지막으로 저장한 사진")
+        .disabled(model.photos.isEmpty)
+        .accessibilityLabel("찍은 사진 보기")
     }
 
     private var shutter: some View {
@@ -200,7 +183,7 @@ struct CameraScreen: View {
             Circle().fill(.white).frame(width: 76, height: 76)
         }
         .buttonStyle(ShutterStyle())
-        .disabled(model.isBusy)
+        .disabled(model.status != .ready || model.isBusy)
         .accessibilityLabel("촬영")
     }
 }
@@ -213,43 +196,19 @@ private struct ShutterStyle: ButtonStyle {
     }
 }
 
-/// 변경 기록. 고르면 프리뷰와 촬영에 바로 적용된다.
-private struct VersionList: View {
-    let selected: Int
-    let select: (LookVersion) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List(LookVersion.all) { version in
-                Button { select(version) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(version.name)
-                            .font(.headline.monospacedDigit())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(version.title).font(.subheadline.weight(.semibold))
-                            Text(version.detail).font(.footnote).foregroundStyle(.secondary)
-                            Text(version.date).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        if version.id == selected {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(version.id == selected ? .isSelected : [])
-            }
-            .navigationTitle("버전 기록")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("닫기") { dismiss() }
-                }
+/// 화면을 가로세로 3등분하는 선.
+private struct ThirdsGrid: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            for step in 1...2 {
+                let x = rect.minX + rect.width * CGFloat(step) / 3
+                let y = rect.minY + rect.height * CGFloat(step) / 3
+                path.move(to: CGPoint(x: x, y: rect.minY))
+                path.addLine(to: CGPoint(x: x, y: rect.maxY))
+                path.move(to: CGPoint(x: rect.minX, y: y))
+                path.addLine(to: CGPoint(x: rect.maxX, y: y))
             }
         }
-        .preferredColorScheme(.dark)
     }
 }
 
