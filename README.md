@@ -5,7 +5,7 @@
 | 스키마 | 앱 이름 | 번들 ID | 룩 |
 |---|---|---|---|
 | `BDNM-TNO` | BDNM T&O | `com.bdnm.tno` | 중경삼림 2 (청록·주황) |
-| `BDNM-GNR` | BDNM G&R | `com.bdnm.gnr` | 아멜리에 3 (초록·빨강) |
+| `BDNM-GNR` | BDNM G&R | `com.bdnm.gnr` | 아멜리에 4 (초록·빨강) |
 | `BDNM-PNY` | BDNM P&Y | `com.bdnm.pny` | 라라랜드 2 (보라·노랑) |
 
 - **윈도우에서 색 시험**: `GradeTester.html`을 크롬이나 엣지로 열고 사진(JPG/PNG)을 끌어다 놓기. 설치 불필요

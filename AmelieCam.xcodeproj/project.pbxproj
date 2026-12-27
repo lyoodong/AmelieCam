@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A3E11E000000000000000103 /* ChungkingExpress2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000102 /* ChungkingExpress2.cube */; };
-		A3E11E000000000000000203 /* Amelie3.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000202 /* Amelie3.cube */; };
+		A3E11E000000000000000203 /* Amelie4.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000202 /* Amelie4.cube */; };
 		A3E11E000000000000000303 /* LaLaLand2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000302 /* LaLaLand2.cube */; };
 /* End PBXBuildFile section */
 
@@ -16,7 +16,7 @@
 		A3E11E000000000000000101 /* BDNM-TNO.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BDNM-TNO.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3E11E000000000000000102 /* ChungkingExpress2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = ChungkingExpress2.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000201 /* BDNM-GNR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BDNM-GNR.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		A3E11E000000000000000202 /* Amelie3.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie3.cube; sourceTree = "<group>"; };
+		A3E11E000000000000000202 /* Amelie4.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie4.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000301 /* BDNM-PNY.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BDNM-PNY.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3E11E000000000000000302 /* LaLaLand2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = LaLaLand2.cube; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -77,7 +77,7 @@
 			isa = PBXGroup;
 			children = (
 				A3E11E000000000000000102 /* ChungkingExpress2.cube */,
-				A3E11E000000000000000202 /* Amelie3.cube */,
+				A3E11E000000000000000202 /* Amelie4.cube */,
 				A3E11E000000000000000302 /* LaLaLand2.cube */,
 			);
 			path = LUT;
@@ -189,7 +189,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A3E11E000000000000000203 /* Amelie3.cube in Resources */,
+				A3E11E000000000000000203 /* Amelie4.cube in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
