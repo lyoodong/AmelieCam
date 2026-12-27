@@ -65,6 +65,45 @@ def amelie(r, g, b):
     return clamp(r - 0.022 * mid), clamp(g + 0.017 * mid), clamp(b - 0.014 * mid)
 
 
+# 아멜리에 2의 색상 지도: (입력 색상, 출력 색상, 채도 배율). 색상은 도 단위.
+# 모든 색을 빨강·노랑·초록으로 모은다. 파랑은 옅은 올리브로 가라앉고 보라는 색을 거의 잃는다.
+AMELIE2_HUES = [(0, 2, 2.1), (30, 29, 1.25), (48, 46, 1.12), (70, 99, 1.30), (100, 130, 1.65), (130, 147, 1.60),
+                (170, 160, 0.75), (220, 169, 0.34), (262, 179, 0.12), (290, 335, 0.12), (330, 350, 1.2), (360, 362, 2.1)]
+
+
+def amelie2(r, g, b):
+    """빨강과 초록의 보색 대비를 노란 공기가 감싸는, 영화 장면에 더 가까운 아멜리에."""
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    hue = h * 360
+    red, green, blue = near(hue, 0, 45), near(hue, 115, 75), near(hue, 225, 75)
+    # 피부색은 채도를 올리지 않아 얼굴이 붉어지지 않게 한다.
+    skin = 0.95 * near(hue, 17, 45) * smooth(0.02, 0.22, s) * (1 - smooth(0.62, 0.86, s))
+
+    # 1. 색상 지도: 색을 옮기며 생긴 밝기 차이를 되돌려 하늘이 형광색으로 뜨지 않게 한다.
+    for (h0, to0, gain0), (h1, to1, gain1) in zip(AMELIE2_HUES, AMELIE2_HUES[1:]):
+        if hue <= h1:
+            t = (hue - h0) / (h1 - h0)
+            target, gain = mix(to0, to1, t), mix(gain0, gain1, t)
+            break
+    gain = mix(gain, 1.0, skin)
+    s = clamp(s * (gain if gain < 1 else 1 + (gain - 1) * (1 - 0.6 * s)))  # 이미 진한 색은 덜 올린다
+    rgb = colorsys.hsv_to_rgb((target % 360) / 360, s, v)
+    keep = luma((r, g, b)) * (1 - colorsys.rgb_to_hsv(r, g, b)[1] * (0.16 * green + 0.06 * blue))
+    delta = 0.85 * (keep - luma(rgb)) * (1 - 0.75 * red)
+
+    # 2. 톤: 진한 S커브
+    rgb = [0.018 + 0.955 * mix(x, x * x * (3 - 2 * x), 0.56) for x in (clamp(x + delta) for x in rgb)]
+
+    # 3. 노란 공기: 무채색일수록 강하게. 진한 빨강과 초록은 물들이지 않아 보색 대비를 지킨다.
+    y = luma(rgb)
+    tint = (1 - 0.35 * skin) * (1 - 0.8 * s * max(red, green))
+    shadow, light = (1 - smooth(0.0, 0.55, y)) * tint, smooth(0.10, 0.80, y) * tint
+    r = rgb[0] * mix(1, 0.78, shadow) * mix(1, 1.04, light) * (1 + 0.10 * red * s * (1 - skin))
+    g = rgb[1] * mix(1, 1.04, shadow) * mix(1, 1.01, light)
+    b = rgb[2] * mix(1, 0.55, shadow) * mix(1, 0.55, light)
+    return clamp(r), clamp(g), clamp(b)
+
+
 # 색 띠: (중심 색상, 폭, 색상 이동, 채도 변화, 밝기 변화). 색상은 도 단위.
 # 스플릿 톤: 섀도/미드/하이라이트에 더하는 RGB. 아멜리에와 비슷한 강도로 맞춘다.
 LOOKS = {
@@ -124,7 +163,7 @@ def film_look(look):
     return apply
 
 
-FUNCTIONS = {"Amelie": amelie, **{name: film_look(look) for name, look in LOOKS.items()}}
+FUNCTIONS = {"Amelie": amelie, "Amelie2": amelie2, **{name: film_look(look) for name, look in LOOKS.items()}}
 
 
 def write_cube(path, title, fn):
