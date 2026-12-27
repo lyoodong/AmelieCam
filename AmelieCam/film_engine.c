@@ -17,30 +17,24 @@ typedef struct {
     float print_mute;     // 진한 색일수록 채도를 줄이는 비율
     float print_grain;    // 검정에도 보이는 무채색 입자의 세기(sRGB 값)
     float match_grain;    // 작은 이미지(프리뷰)의 입자를 저장 사진을 줄여 본 세기에 맞추는 정도(0~1)
+    // 밝은 곳에서 번지는 빛: 선형 휘도 glow_from부터 glow_gain의 기울기로 넓은 블룸과 좁은 할레이션이 생긴다.
+    float glow_from, glow_gain;
+    float bloom[3], halation[3]; // 번지는 빛의 색과 세기
+    // 즉석 사진처럼 바랜 색: 밝기에 따라 더하는 RGB(sRGB 값)
+    float fade_shadow[3], fade_mid[3], fade_light[3];
 } fg_effects;
 
 // 버전별 효과 강도. 앱에서 지난 버전으로 되돌릴 때 쓰므로 기존 줄은 고치지 말고 끝에 추가한다.
 // 함께 고칠 곳: LookVersion.swift의 변경 기록.
 enum { FIRST_VERSION = 8 }; // 첫 줄의 버전 번호. v1~v7은 삭제했다.
 static const fg_effects VERSIONS[] = {
-    {0.78f, 0.43f, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f, 0}, // 8
-    {0.78f, 0.43f, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f, 0.5f}, // 9
+    // 8
+    {0.78f, 0.43f, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f, 0, 0.6f, 2.5f, {0.16f, 0.13f, 0.07f}, {0.30f, 0.06f, 0.01f},
+     {0, 0, 0}, {0, 0, 0}, {0, 0, 0}},
+    // 9
+    {0.78f, 0.43f, 4.4f, 0.64f, 0.0130f, 0.23f, 0.28f, 0.5f, 0.40f, 1.65f, {0.23f, 0.18f, 0.10f}, {0.26f, 0.07f, 0.02f},
+     {-0.025f, -0.024f, -0.007f}, {0.118f, 0.068f, 0.002f}, {0, 0, -0.025f}},
 };
-
-// 즉석 필름: 룩의 .cube에 `# FILM INSTANT` 줄이 있으면 버전과 관계없이 이 값을 쓴다.
-// 해상도가 낮아 부드럽고, 검정이 뿌옇게 뜨고, 입자가 약하다.
-static const fg_effects INSTANT = {0.45f, 0.25f, 4.0f, 0.90f, 0.0220f, 0.04f, 0.13f, 0.5f};
-
-// 밝은 곳에서 번지는 빛. 넓은 블룸과 좁은 할레이션을 스크린으로 더한다.
-typedef struct {
-    float from, gain;                     // 선형 휘도 from부터 gain의 기울기로 번진다
-    float radius;                         // 블룸 반경(12MP 픽셀)
-    float wide_tint[3], tight_tint[3];    // 블룸과 할레이션의 색과 세기
-} fg_glow;
-
-static const fg_glow PRINT_GLOW = {0.6f, 2.5f, 60, {0.16f, 0.13f, 0.07f}, {0.30f, 0.06f, 0.01f}};
-// 어두운 편인 중간 밝기부터 넓게 번져 화면 전체에 옅은 안개가 낀 듯하다.
-static const fg_glow INSTANT_GLOW = {0.10f, 1.2f, 100, {0.43f, 0.37f, 0.28f}, {0.18f, 0.13f, 0.08f}};
 
 int32_t fg_latest_version(void) {
     return FIRST_VERSION - 1 + (int32_t)(sizeof VERSIONS / sizeof VERSIONS[0]);
@@ -48,7 +42,6 @@ int32_t fg_latest_version(void) {
 
 struct fg_engine {
     fg_effects effects;
-    fg_glow glow;
     int32_t n;
     float *lut; // RGB, R이 가장 빠르게 변함
     float dec8[256];
@@ -199,10 +192,6 @@ static int parse_cube(fg_engine *e, const char *p, const char *end) {
         const char *line = skip_space(p, eol);
         p = eol < end ? eol + 1 : end;
         double v[3];
-        if (eol - line >= 14 && !memcmp(line, "# FILM INSTANT", 14)) {
-            e->effects = INSTANT;
-            e->glow = INSTANT_GLOW;
-        }
         if (line == eol || *line == '#' || has_prefix(line, eol, "TITLE")) continue;
         if (has_prefix(line, eol, "LUT_3D_SIZE")) {
             if (e->lut || !read_numbers(line + 11, eol, v, 1) || !(v[0] >= 2 && v[0] <= 64)) return 0;
@@ -229,7 +218,6 @@ fg_engine *fg_create(const char *cube, size_t length, int32_t version) {
     fg_engine *e = calloc(1, sizeof *e);
     if (!e) return NULL;
     e->effects = VERSIONS[version - FIRST_VERSION];
-    e->glow = PRINT_GLOW;
     if (!parse_cube(e, cube, cube + length)) {
         fg_destroy(e);
         return NULL;
@@ -327,7 +315,7 @@ fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width
     j->glow = malloc((size_t)j->gw * (size_t)j->gh * 5 * sizeof(float));
     j->kernels[0] = make_kernel(engine->effects.soften * scale, &j->radii[0]);
     j->kernels[1] = make_kernel(18 * scale / j->factor, &j->radii[1]);
-    j->kernels[2] = make_kernel(engine->glow.radius * scale / j->factor, &j->radii[2]);
+    j->kernels[2] = make_kernel(60 * scale / j->factor, &j->radii[2]);
     double grain = 2.2 * scale;
     j->grain_step = (float)(1 / (grain > 1 ? grain : 1));
     // 입자가 1픽셀보다 작으면 사진을 줄일 때처럼 서로 평균되어 약해진다. 1080 프리뷰에서 0.42배(실측).
@@ -369,7 +357,7 @@ static float *scratch(size_t count) {
 // 밝은 부분만 부드럽게 분리해 축소한다.
 static void highlight_rows(const fg_job *j, int32_t first, int32_t last) {
     const float *dec = j->engine->dec8;
-    const float from = j->engine->glow.from, gain = j->engine->glow.gain;
+    const float from = j->engine->effects.glow_from, gain = j->engine->effects.glow_gain;
     int32_t f = j->factor;
     for (int32_t gy = first; gy < last; gy++) {
         float *out = plane(j, 0) + (size_t)gy * j->gw;
@@ -459,7 +447,6 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
     float *rows = scratch((size_t)span * 3), *soft = scratch((size_t)w * 3);
     const float *halation = plane(j, 2), *bloom = plane(j, 4);
     const fg_effects *fx = &e->effects;
-    const float *wide_tint = e->glow.wide_tint, *tight_tint = e->glow.tight_tint;
     const float edge_scale = 1 / (1 - fx->vignette_start);
     const float half_w = (float)w * 0.5f, half_h = (float)j->crop.height * 0.5f;
     const float corner = 1 / (half_w * half_w + half_h * half_h);
@@ -527,22 +514,31 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
             const float keep = high > 0 ? 1 - fx->print_mute * (high - low) / high : 1;
             for (int c = 0; c < 3; c++) base[c] = gray + (base[c] - gray) * keep;
 
-            // 4. 넓은 블룸 + 좁은 할레이션 (스크린)
+            // 4. 넓은 금빛 블룸 + 좁은 붉은 할레이션 (스크린)
             const float gx = glow_position(j, x, j->gw);
             const int32_t gx0 = (int32_t)gx, gx1 = clampi(gx0 + 1, 0, j->gw - 1);
             const float gfx = gx - (float)gx0;
             const float wide = bilinear(bloom + (size_t)gy0 * j->gw, bloom + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
             const float tight = bilinear(halation + (size_t)gy0 * j->gw, halation + (size_t)gy1 * j->gw, gx0, gx1, gfx, gfy);
 
-            // 5. 유기적 그레인. 모든 밝기에 무채색으로 더한다.
+            float lit[3];
+            for (int c = 0; c < 3; c++) {
+                float dark = (1 - base[c]) * (1 - wide * fx->bloom[c]) * (1 - clamp01(tight * fx->halation[c]));
+                lit[c] = encode(e, (1 - dark) * fx->print_light + fx->print_black);
+            }
+
+            // 5. 바랜 인화지: 밝기에 따라 색을 더한다.
+            const float y1 = 0.2289746f * lit[0] + 0.6917385f * lit[1] + 0.0792869f * lit[2], y0 = 1 - y1;
+            const float shadow = y0 * y0, mid = 4 * y1 * y0, bright = y1 * y1;
+
+            // 6. 유기적 그레인. 모든 밝기에 무채색으로 더한다.
             const float nx = (float)x * j->grain_step;
             const int32_t nx0 = (int32_t)nx;
             const float noise = bilinear(n0, n1, (nx0 + (int32_t)j->noise_x) & mask,
                                          (nx0 + 1 + (int32_t)j->noise_x) & mask, nx - (float)nx0, nfy);
 
             for (int c = 0; c < 3; c++) {
-                float dark = (1 - base[c]) * (1 - wide * wide_tint[c]) * (1 - clamp01(tight * tight_tint[c]));
-                float v = encode(e, (1 - dark) * fx->print_light + fx->print_black);
+                float v = clamp01(lit[c] + shadow * fx->fade_shadow[c] + mid * fx->fade_mid[c] + bright * fx->fade_light[c]);
                 v += j->grain_strength * noise * (0.25f + 3 * v * (1 - v));
                 out[c] = (uint8_t)(clamp01(v) * 255.0f + 0.5f);
             }
