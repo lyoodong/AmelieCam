@@ -9,6 +9,6 @@
 - **룩**: 아멜리에, 중경삼림, 콜 미 바이 유어 네임, 라라랜드 (`LUT/`). 시험 페이지와 아이폰 앱에서 골라 쓰기
 - **화면 비율·화각**: 앱은 35mm 필름 판형인 3:2로 고정. 후면 카메라 화각도 35mm 렌즈에 맞춤
 - **색 조정**: `Tools/make_lut.py` 수정 → `python3 Tools/make_lut.py` → `python3 Tools/build_tester.py [zig 경로]`로 시험 페이지 갱신
-- **버전 기록**: 앱에서 `v번호` 버튼을 누르면 변경 기록이 나오고, 지난 버전을 골라 그때의 색과 효과로 촬영 가능. 추가 방법은 `LookVersion.swift` 참고
-- **명암·비네팅 강도**: `film_engine.c`의 `VERSIONS`. 기존 줄은 두고 끝에 추가
-- **그레인·블룸·할레이션 강도**: `film_engine.c`의 `final_rows`
+- **버전 기록**: 앱에서 `v번호` 버튼을 누르면 변경 기록이 나오고, 지난 버전을 골라 그때의 색과 효과로 촬영 가능(v1~v7은 삭제, v8부터 기록). 추가 방법은 `LookVersion.swift` 참고
+- **비네팅·필름 프린트·그레인 강도**: `film_engine.c`의 `VERSIONS`. 기존 줄은 두고 끝에 추가
+- **블룸·할레이션 강도**: `film_engine.c`의 `final_rows`
