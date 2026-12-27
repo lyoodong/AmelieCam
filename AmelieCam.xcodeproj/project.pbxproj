@@ -161,7 +161,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "BDNM T’N’O";
+				INFOPLIST_KEY_CFBundleDisplayName = "BDNM T&O";
 				INFOPLIST_KEY_NSCameraUsageDescription = "필름 룩 사진을 촬영하기 위해 카메라를 사용합니다.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "촬영한 사진을 사진 앱에 저장합니다.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -189,7 +189,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "BDNM T’N’O";
+				INFOPLIST_KEY_CFBundleDisplayName = "BDNM T&O";
 				INFOPLIST_KEY_NSCameraUsageDescription = "필름 룩 사진을 촬영하기 위해 카메라를 사용합니다.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "촬영한 사진을 사진 앱에 저장합니다.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
