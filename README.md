@@ -21,3 +21,4 @@
 - **색 조정**: `Tools/make_lut.py` 수정 → `python3 Tools/make_lut.py` → `python3 Tools/build_tester.py [zig 경로]`로 시험 페이지 갱신
 - **비네팅·필름 프린트·그레인 강도**: `film_engine.c`의 `VERSIONS`. 앱은 마지막 줄을 사용
 - **블룸·할레이션 강도**: `film_engine.c`의 `final_rows`
+- **검사 도구**: `Tools/check/`. 실행 방법은 `CLAUDE.md`의 테스트 절차, 결정 과정은 `BACKGROUND_HISTORY.md` 참고
