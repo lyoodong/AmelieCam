@@ -4,9 +4,9 @@
 
 | 스키마 | 앱 이름 | 번들 ID | 룩 |
 |---|---|---|---|
-| `BDNM-TNO` | BDNM T’N’O | `com.bdnm.tno` | 중경삼림 2 (청록·주황) |
-| `BDNM-GNR` | BDNM G’N’R | `com.bdnm.gnr` | 아멜리에 2 (초록·빨강) |
-| `BDNM-PNY` | BDNM P’N’Y | `com.bdnm.pny` | 라라랜드 2 (보라·노랑) |
+| `BDNM-TNO` | BDNM T&O | `com.bdnm.tno` | 중경삼림 2 (청록·주황) |
+| `BDNM-GNR` | BDNM G&R | `com.bdnm.gnr` | 아멜리에 2 (초록·빨강) |
+| `BDNM-PNY` | BDNM P&Y | `com.bdnm.pny` | 라라랜드 2 (보라·노랑) |
 
 - **윈도우에서 색 시험**: `GradeTester.html`을 크롬이나 엣지로 열고 사진(JPG/PNG)을 끌어다 놓기. 설치 불필요
 - **아이폰에서 웹으로 촬영**: `WebCamera.html`을 HTTPS 주소에 올려 사파리로 열기 (`file://`이나 `http://`에서는 카메라가 켜지지 않음)
