@@ -11,10 +11,10 @@ struct CameraScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topBar
             viewfinder
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 20)
+            controlRow
                 .padding(.vertical, 16)
             shutterRow
         }
@@ -40,49 +40,35 @@ struct CameraScreen: View {
         }
     }
 
-    private var topBar: some View {
-        ZStack {
-            ratioPicker
-            gridToggle.frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .padding(.horizontal, 20)
-        .disabled(model.status != .ready)
-    }
-
-    private var gridToggle: some View {
-        Button { showsGrid.toggle() } label: {
-            Image(systemName: "squareshape.split.3x3")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.white.opacity(showsGrid ? 1 : 0.6))
-                .frame(width: 44, height: 44)
-                .background { Circle().fill(.white.opacity(showsGrid ? 0.18 : 0)).padding(4) }
-                .background(.black.opacity(0.25), in: Circle())
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("격자")
-        .accessibilityValue(showsGrid ? "켬" : "끔")
-    }
-
-    private var ratioPicker: some View {
-        HStack(spacing: 0) {
-            ForEach(FrameRatio.allCases) { ratio in
-                let selected = model.ratio == ratio
-                Button {
-                    focusMark = nil
-                    model.select(ratio)
-                } label: {
-                    Text(ratio.rawValue)
-                        .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
-                        .frame(width: 64, height: 44)
-                        .background { Capsule().fill(.white.opacity(selected ? 0.18 : 0)).padding(4) }
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("비율 \(ratio.rawValue)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
+    /// 프리뷰와 셔터 사이의 촬영 설정.
+    private var controlRow: some View {
+        HStack(spacing: 56) {
+            Button { showsGrid.toggle() } label: {
+                Image(systemName: "squareshape.split.3x3")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white.opacity(showsGrid ? 1 : 0.45))
+                    .modifier(Upright(angle: model.iconAngle))
+                    .frame(width: 56, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("격자")
+            .accessibilityValue(showsGrid ? "켬" : "끔")
+
+            Button {
+                focusMark = nil
+                model.select(model.ratio == .fourThree ? .sixteenNine : .fourThree)
+            } label: {
+                Text(model.ratio.rawValue)
+                    .font(.system(size: 19, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .modifier(Upright(angle: model.iconAngle))
+                    .frame(width: 56, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("화면 비율")
+            .accessibilityValue(model.ratio.rawValue)
         }
-        .background(.black.opacity(0.25), in: Capsule())
+        .disabled(model.status != .ready)
     }
 
     private var viewfinder: some View {
@@ -98,17 +84,18 @@ struct CameraScreen: View {
                 }
             }
             .overlay { statusOverlay }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
                 if let focusMark {
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(Film.gradient, lineWidth: 2)
-                        .frame(width: 68, height: 68)
-                        .shadow(color: .black.opacity(0.5), radius: 2) // 비슷한 색 위에서도 보이게
-                        .position(focusMark)
-                        .allowsHitTesting(false)
+                    GeometryReader { area in
+                        FocusBox()
+                            .id(focusID) // 다시 누르면 애니메이션도 처음부터
+                            .position(FocusBox.center(for: focusMark, in: area.size))
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .aspectRatio(model.ratio.portraitAspect, contentMode: .fit)
             .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
             .animation(.easeInOut(duration: 0.25), value: model.ratio)
@@ -120,7 +107,7 @@ struct CameraScreen: View {
             }
             .task(id: focusID) {
                 guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
-                focusMark = nil
+                withAnimation(.easeOut(duration: 0.2)) { focusMark = nil }
             }
     }
 
@@ -193,6 +180,32 @@ private struct ShutterStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// 초점을 맞춘 곳. 크게 나타났다가 제 크기로 줄어든다.
+private struct FocusBox: View {
+    private static let side: CGFloat = 72
+    @State private var isSettled = false
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    /// 가장자리를 눌러도 박스가 프리뷰 밖으로 나가지 않는 중심. 초점은 누른 곳에 그대로 맞춘다.
+    static func center(for point: CGPoint, in size: CGSize) -> CGPoint {
+        let inset = side / 2 + 8
+        return CGPoint(x: min(max(point.x, inset), max(inset, size.width - inset)),
+                       y: min(max(point.y, inset), max(inset, size.height - inset)))
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4)
+            .stroke(.white, lineWidth: 1.5)
+            .frame(width: Self.side, height: Self.side)
+            .shadow(color: .black.opacity(0.4), radius: 2) // 밝은 곳에서도 보이게
+            .scaleEffect(isSettled || reducesMotion ? 1 : 1.5)
+            .opacity(isSettled ? 1 : 0)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.25)) { isSettled = true }
+            }
     }
 }
 
