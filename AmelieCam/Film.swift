@@ -5,7 +5,7 @@ enum Film {
 #if FILM_TNO // 중경삼림: 청록과 주황
     static let lut = "ChungkingExpress2"
 #elseif FILM_GNR // 아멜리에: 초록과 빨강
-    static let lut = "Amelie2"
+    static let lut = "Amelie3"
 #elseif FILM_PNY // 라라랜드: 보라와 노랑
     static let lut = "LaLaLand2"
 #else
