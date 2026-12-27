@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BDNM 카메라 와이어프레임</title>
+<style>
+:root { --z: 1; --ink: #2b2b2b; --line: #8a8a8a; --fill: #e9e9e9; --soft: #f5f5f5; --flow: #0b7fd6; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; word-break: keep-all; }
+body { font: 14px/1.45 Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; color: var(--ink); background: #e4e4e4; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--flow); outline-offset: 2px; }
+
+/* 보드 */
+#view { position: fixed; inset: 0 0 0 232px; overflow: hidden; cursor: grab; touch-action: none; background-image: radial-gradient(#c6c6c6 1px, transparent 1px); }
+#view.dragging { cursor: grabbing; }
+#board { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#flows { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+#flows path { fill: none; stroke: var(--flow); stroke-width: 3; }
+.flow-label { position: absolute; transform: translate(-50%, -50%); padding: 5px 12px; border-radius: 8px; background: var(--flow); color: #fff; font-size: 19px; line-height: 1.3; text-align: center; white-space: pre; pointer-events: none; }
+.row-title { position: absolute; font-size: 48px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+
+/* 화면 */
+.frame { position: absolute; width: 393px; height: 852px; }
+.frame > h2 { position: absolute; left: 0; bottom: 100%; margin: 0 0 calc(6px / var(--z)); width: 393px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px / var(--z)); font-weight: 500; line-height: 1.3; color: #5c5c5c; }
+.frame.on > h2 { color: var(--flow); }
+.frame.on > .phone { outline: calc(2px / var(--z)) solid var(--flow); }
+.phone { position: absolute; inset: 0; overflow: hidden; background: #fff; border: 1.5px solid var(--ink); border-radius: 44px; }
+.abs { position: absolute; }
+.photo { position: absolute; border: 1.5px solid var(--line); background: linear-gradient(to top right, transparent calc(50% - .7px), #bdbdbd 50%, transparent calc(50% + .7px)), linear-gradient(to bottom right, transparent calc(50% - .7px), #bdbdbd 50%, transparent calc(50% + .7px)), var(--fill); }
+.photo.dim { opacity: .35; }
+.photo > .cap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 3px 10px; background: var(--fill); color: #6a6a6a; font-size: 15px; text-align: center; white-space: pre; }
+.pill { position: absolute; left: 50%; transform: translateX(-50%); display: flex; height: 44px; border: 1.5px solid var(--ink); border-radius: 22px; background: #fff; }
+.pill span { display: grid; place-items: center; margin: 4px; border-radius: 18px; font-size: 13px; font-weight: 600; color: #6a6a6a; }
+.pill .sel { background: var(--ink); color: #fff; }
+.round { position: absolute; display: grid; place-items: center; border: 1.5px solid var(--ink); border-radius: 50%; background: #fff; }
+.round > i { font-style: normal; display: grid; place-items: center; width: calc(100% - 8px); height: calc(100% - 8px); border-radius: 50%; border: 1.5px solid var(--line); background: var(--fill); }
+.round.shutter > i { width: calc(100% - 14px); height: calc(100% - 14px); background: var(--ink); border: 0; }
+.off { opacity: .35; }
+.grid i { position: absolute; background: #9a9a9a; }
+.focus { position: absolute; width: 72px; height: 72px; border: 2px solid var(--ink); border-radius: 4px; background: #fff8; }
+.focus.big { width: 108px; height: 108px; border-style: dashed; border-color: var(--line); background: none; }
+.msg { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-size: 17px; }
+.solid { display: inline-block; margin-top: 16px; padding: 8px 16px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 17px; }
+.shade { position: absolute; inset: 0; background: #0000002e; }
+.alert { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 280px; border: 1.5px solid var(--ink); border-radius: 16px; background: #fff; text-align: center; overflow: hidden; }
+.alert p { margin: 0; padding: 18px 16px; font-size: 14px; } .alert b { display: block; font-size: 17px; margin-bottom: 4px; }
+.alert div { display: flex; border-top: 1.5px solid var(--line); } .alert div span { flex: 1; padding: 11px; font-size: 16px; } .alert div span + span { border-left: 1.5px solid var(--line); }
+.nav { position: absolute; left: 0; right: 0; top: 59px; height: 44px; display: grid; place-items: center; border-bottom: 1.5px solid var(--line); font-size: 17px; font-weight: 600; }
+.nav span { position: absolute; font-weight: 500; } .nav .l { left: 16px; } .nav .r { right: 16px; }
+.sheet { position: absolute; left: 8px; right: 8px; bottom: 34px; text-align: center; }
+.sheet div { border: 1.5px solid var(--ink); border-radius: 14px; background: #fff; overflow: hidden; } .sheet div + div { margin-top: 8px; padding: 15px; font-size: 18px; font-weight: 600; }
+.sheet p { margin: 0; padding: 14px 24px; font-size: 13px; color: #5c5c5c; border-bottom: 1.5px solid var(--line); } .sheet strong { display: block; padding: 15px; font-size: 18px; font-weight: 500; }
+.home { position: absolute; left: 50%; bottom: 8px; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--ink); }
+
+/* 설명 */
+.pin { position: absolute; display: grid; place-items: center; width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: var(--flow); color: #fff; font-size: 18px; font-weight: 700; }
+.note { position: absolute; font-size: 21px; line-height: 1.5; }
+.note ol { margin: 0; padding: 0; list-style: none; } .note li { position: relative; padding: 0 0 22px 50px; }
+.note li .pin { left: 17px; top: 17px; } .note b { display: block; font-size: 23px; }
+.note table { border-collapse: collapse; width: 100%; } .note td { padding: 18px 0; border-top: 1.5px solid var(--line); vertical-align: middle; }
+.note .pill { position: relative; left: 0; transform: none; display: inline-flex; }
+
+/* 화면 목록 */
+#list { position: fixed; inset: 0 auto 0 0; width: 232px; padding: 18px 10px; overflow: auto; background: #fff; border-right: 1px solid #d0d0d0; }
+#list h1 { margin: 0 8px 14px; font-size: 15px; } #list h3 { margin: 16px 8px 4px; font-size: 12px; font-weight: 500; color: #6a6a6a; }
+#list button { display: block; width: 100%; padding: 7px 8px; border-radius: 6px; text-align: left; } #list button:hover { background: var(--soft); } #list button.on { background: #dceefb; }
+#list p { margin: 20px 8px 0; font-size: 12px; color: #6a6a6a; }
+#zoom { position: fixed; right: 16px; bottom: 16px; display: flex; align-items: center; border: 1px solid #d0d0d0; border-radius: 10px; background: #fff; }
+#zoom button { min-width: 40px; height: 40px; padding: 0 12px; } #zoom output { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { #list { display: none; } #view { left: 0; } }
+</style>
+</head>
+<body>
+<nav id="list" aria-label="화면 목록"><h1>BDNM 카메라 와이어프레임</h1></nav>
+<main id="view"><div id="board"><svg id="flows" width="1" height="1" aria-hidden="true"><defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--flow);stroke:none"/></marker></defs></svg></div></main>
+<div id="zoom"><button id="out" aria-label="축소">−</button><output id="percent"></output><button id="in" aria-label="확대">+</button><button id="fit">전체 보기</button></div>
+<script>
+// 치수는 CameraScreen.swift와 같은 식으로 393×852pt(아이폰 15) 기준으로 계산한다.
+const W = 393, H = 852, SAFE = { top: 59, bottom: 34 };
+const top0 = SAFE.top + 8, areaTop = top0 + 44 + 12, shutterTop = H - SAFE.bottom - 16 - 88, ratioTop = shutterTop - 16 - 44, areaBottom = ratioTop - 16;
+const finder = (ratio) => {
+  const aspect = ratio === '4:3' ? 3 / 4 : 9 / 16, height = Math.min((W - 40) / aspect, areaBottom - areaTop, H * 0.57), width = height * aspect;
+  return { x: (W - width) / 2, y: areaTop + (areaBottom - areaTop - height) / 2, width, height };
+};
+const box = (r) => `left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.height}px`;
+const pill = (items, selected, width, style = '') => `<div class="pill" style="${style}">${items.map((item, i) => `<span class="${i === selected ? 'sel' : ''}" style="width:${width - 8}px">${item}</span>`).join('')}</div>`;
+const gridIcon = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2b2b2b" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
+const phone = (content) => `<div class="phone">${content}<div class="home"></div></div>`;
+
+function camera({ ratio = '4:3', grid = true, caption = '실시간 프리뷰', busy = false, ready = true, inside = '', over = '' } = {}) {
+  const f = finder(ratio), off = ready ? '' : ' off', lines = [1, 2].map((n) => `<i style="left:${n * 100 / 3}%;top:0;width:1px;height:100%"></i><i style="top:${n * 100 / 3}%;left:0;height:1px;width:100%"></i>`).join('');
+  return phone(`<div class="${off}">${pill(['V1', 'V2', 'V3', 'V4'], 3, 52, `top:${top0}px`)}${pill(['4:3', '16:9'], ratio === '4:3' ? 0 : 1, 64, `top:${ratioTop}px`)}</div>
+    ${ready ? `<div class="photo${busy ? ' dim' : ''}" style="${box(f)};border-radius:16px">${grid ? `<div class="grid">${lines}</div>` : ''}${caption ? `<div class="cap">${caption}</div>` : ''}</div>` : `<div class="abs" style="${box(f)};border-radius:16px;border:1.5px solid var(--line);background:var(--soft)"></div>`}
+    <div class="abs" style="${box(f)}">${inside}</div>
+    <div class="round${off}" style="left:32px;top:${shutterTop + 16}px;width:56px;height:56px"><i>사진</i></div>
+    <div class="round shutter${busy || !ready ? ' off' : ''}" style="left:${W / 2 - 44}px;top:${shutterTop}px;width:88px;height:88px"><i></i></div>
+    <div class="round${off}" style="right:32px;top:${shutterTop + 16}px;width:56px;height:56px"><i style="${grid ? '' : 'background:none;border:0'}">${gridIcon}</i></div>${over}`);
+}
+const cell = (W - 4) / 3;
+const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
+  ? Array.from({ length: count }, (_, i) => `<div class="photo" style="left:${i % 3 * (cell + 2)}px;top:${103 + Math.floor(i / 3) * (cell + 2)}px;width:${cell}px;height:${cell}px"></div>`).join('')
+  : '<div class="msg" style="color:#6a6a6a">찍은 사진이 없습니다.</div>'));
+const pager = (over = '') => phone(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div><div class="photo" style="left:0;top:${103 + (H - 103 - SAFE.bottom - W * 4 / 3) / 2}px;width:${W}px;height:${W * 4 / 3}px"><div class="cap">찍은 사진\n← 좌우로 넘기기 →</div></div>${over}`);
+
+const f43 = finder('4:3'), pins = [[top0 + 22, W / 2 + 128], [f43.y + 40, f43.x + 40], [ratioTop + 22, W / 2 + 88], [shutterTop + 44, W / 2 + 62], [shutterTop + 8, 32 + 56], [shutterTop + 8, W - 32 - 56]];
+const spec = [['버전 토글', '필름 버전을 바로 바꾼다. 마지막 선택을 기억한다. 칸마다 52×44'], ['프리뷰', `높이는 화면의 57%까지, 좌우 여백 20, 모서리 16. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}`], ['비율 토글', '4:3과 16:9. 칸마다 64×44'], ['셔터', '지름 88. 저장하는 동안 누를 수 없다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다']];
+const apps = [['BDNM T&amp;O', '청록·주황', 2], ['BDNM G&amp;R', '초록·빨강', 4], ['BDNM P&amp;Y', '보라·노랑', 2]];
+
+// 화면: [번호와 이름, 열, 행, 내용]
+const X = (col) => col * 693, Y = (row) => row * 1140;
+const rows = ['촬영 화면의 다른 상태', '기본 흐름', '찍은 사진'];
+const frames = {
+  denied: ['권한 없음', 0, 0, camera({ ready: false, inside: '<div class="msg">카메라 권한이 필요합니다.<br><span class="solid">설정 열기</span></div>' })],
+  wide: ['촬영 16:9, 격자 끔', 1, 0, camera({ ratio: '16:9', grid: false })],
+  focus: ['초점 맞추기', 2, 0, camera({ caption: '', inside: `<div class="focus big" style="left:${f43.width * .6 - 54}px;top:${f43.height * .4 - 54}px"></div><div class="focus" style="left:${f43.width * .6 - 36}px;top:${f43.height * .4 - 36}px"></div><div class="msg" style="top:68%;font-size:15px;color:#4a4a4a">1.5배 크기에서 줄어들고<br>1.2초 뒤 사라진다</div>` })],
+  first: ['첫 실행', 0, 1, camera({ ready: false, over: '<div class="shade"></div><div class="alert"><p><b>카메라 접근 요청</b>필름 룩 사진을 촬영하기 위해<br>카메라를 사용합니다.</p><div><span>허용 안 함</span><span>허용</span></div></div>' })],
+  main: ['촬영 4:3', 1, 1, camera()],
+  saving: ['촬영 후 저장 중', 2, 1, camera({ busy: true, caption: '', inside: '<div class="msg" style="font-size:15px">저장하는 동안 프리뷰가 흐려지고<br>셔터를 누를 수 없다</div>' })],
+  failed: ['저장 실패', 3, 1, camera({ over: '<div class="shade"></div><div class="alert"><p><b>알림</b>사진을 저장하지 못했습니다.<br>저장 공간을 확인해 주세요.</p><div><span>확인</span></div></div>' })],
+  album: ['찍은 사진 목록', 1, 2, album(11)],
+  pager: ['크게 보기', 2, 2, pager()],
+  remove: ['삭제 확인', 3, 2, pager('<div class="shade"></div><div class="sheet"><div><p>이 앱의 목록에서만 지워지고, 사진 앱에 저장된 사진은 그대로 남습니다.</p><strong>목록에서 삭제</strong></div><div>취소</div></div>')],
+  empty: ['빈 목록', 4, 2, album(0)],
+  spec: ['촬영 화면 구성', 3, 0, camera({ caption: '' }) + pins.map(([y, x], i) => `<span class="pin" style="left:${x}px;top:${y}px">${i + 1}</span>`).join('')],
+};
+// 연결: [출발, 도착, 설명, 양방향, 경로와 설명 위치]
+const flows = [
+  ['first', 'main', '허용'], ['first', 'denied', '허용 안 함'], ['main', 'wide', '비율 토글', true], ['main', 'focus', '프리뷰 탭', false, 0.2],
+  ['main', 'saving', '셔터\n저장이 끝나면 복귀', true], ['saving', 'failed', '저장 실패'], ['main', 'album', '찍은 사진 / 닫기', true],
+  ['album', 'pager', '사진 탭 / 뒤로', true], ['pager', 'remove', '삭제 / 취소\n지우면 다음 사진', true], ['remove', 'empty', '마지막 사진을\n지우면'],
+];
+
+const view = document.getElementById('view'), board = document.getElementById('board'), svg = document.getElementById('flows'), list = document.getElementById('list');
+const put = (html) => board.insertAdjacentHTML('beforeend', html);
+rows.forEach((title, row) => {
+  put(`<div class="row-title" style="left:0;top:${Y(row) - 142}px">${title}</div>`);
+  list.insertAdjacentHTML('beforeend', `<h3>${title}</h3>`);
+  Object.entries(frames).filter(([, frame]) => frame[2] === row).sort((a, b) => a[1][1] - b[1][1]).forEach(([id, [name, col, , html]]) => {
+    put(`<section class="frame" id="${id}" style="left:${X(col)}px;top:${Y(row)}px"><h2>${name}</h2>${html}</section>`);
+    list.insertAdjacentHTML('beforeend', `<button data-go="${id}">${name}</button>`);
+  });
+});
+list.insertAdjacentHTML('beforeend', '<p>끌어서 이동<br>Ctrl+휠 또는 두 손가락으로 확대</p>');
+put(`<div class="note" style="left:${X(3) + W + 60}px;top:${Y(0)}px;width:560px"><ol>${spec.map(([name, text], i) => `<li><span class="pin">${i + 1}</span><b>${name}</b>${text}</li>`).join('')}</ol></div>`);
+put(`<div class="note" style="left:${X(4)}px;top:${Y(1)}px;width:560px"><b>앱별 차이</b>화면은 셋 다 같고 색과 버전 수만 다르다.<table style="margin-top:20px">${apps.map(([name, color, count]) => `<tr><td><b>${name}</b>${color}</td><td style="text-align:right">${pill(Array.from({ length: count }, (_, i) => `V${i + 1}`), count - 1, 52)}</td></tr>`).join('')}</table></div>`);
+
+for (const [from, to, text, both, at = 0.5] of flows) {
+  const [, c1, r1] = frames[from], [, c2, r2] = frames[to], gap = 10;
+  let d, lx, ly;
+  if (c1 === c2) { // 위아래
+    const down = r2 > r1, x = X(c1) + W * 0.75, y1 = Y(r1) + (down ? H + gap : -gap), y2 = Y(r2) + (down ? -gap : H + gap);
+    d = `M${x} ${y1}V${y2}`; lx = x; ly = Math.min(y1, y2) + 70;
+  } else {
+    const x1 = X(c1) + W + gap, x2 = X(c2) - gap, y1 = Y(r1) + H * at, y2 = Y(r2) + H * 0.5, mid = (x1 + x2) / 2;
+    d = r1 === r2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}H${mid}V${y2}H${x2}`; lx = mid; ly = r1 === r2 ? y1 : y2 + (y1 - y2) * 0.35;
+  }
+  svg.insertAdjacentHTML('beforeend', `<path d="${d}" marker-end="url(#tip)"${both ? ' marker-start="url(#tip)"' : ''}/>`);
+  put(`<div class="flow-label" style="left:${lx}px;top:${ly}px">${text}</div>`);
+}
+
+// 이동과 확대
+const all = { x: 0, y: -150, width: X(4) + 560, height: Y(2) + H + 150 };
+let zoom = 1, px = 0, py = 0;
+function draw() {
+  board.style.transform = `translate(${px}px, ${py}px) scale(${zoom})`;
+  document.documentElement.style.setProperty('--z', Math.max(zoom, 0.35));
+  const dot = 24 * (zoom < 0.5 ? 2 : 1) * zoom;
+  view.style.backgroundSize = `${dot}px ${dot}px`;
+  view.style.backgroundPosition = `${px}px ${py}px`;
+  document.getElementById('percent').textContent = `${Math.round(zoom * 100)}%`;
+}
+function zoomAt(next, x = view.clientWidth / 2, y = view.clientHeight / 2) {
+  next = Math.min(3, Math.max(0.08, next));
+  px = x - (x - px) * next / zoom; py = y - (y - py) * next / zoom; zoom = next; draw();
+}
+function show(area, margin = 40) {
+  zoom = Math.min((view.clientWidth - margin * 2) / area.width, (view.clientHeight - margin * 2) / area.height, 1.5);
+  px = (view.clientWidth - area.width * zoom) / 2 - area.x * zoom; py = (view.clientHeight - area.height * zoom) / 2 - area.y * zoom; draw();
+}
+function select(id) { document.querySelectorAll('.frame, #list button').forEach((el) => el.classList.toggle('on', (el.id || el.dataset.go) === id)); }
+list.addEventListener('click', (event) => {
+  const id = event.target.dataset.go; if (!id) return;
+  select(id); show({ x: X(frames[id][1]), y: Y(frames[id][2]) - 30, width: W, height: H + 30 });
+});
+view.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  if (event.ctrlKey || event.metaKey) { const area = view.getBoundingClientRect(); zoomAt(zoom * Math.exp(-event.deltaY * 0.002), event.clientX - area.left, event.clientY - area.top); }
+  else { px -= event.shiftKey ? event.deltaY : event.deltaX; py -= event.shiftKey ? 0 : event.deltaY; draw(); }
+}, { passive: false });
+const touches = new Map(); let moved = 0;
+view.addEventListener('pointerdown', (event) => { if (event.button > 1) return; touches.set(event.pointerId, [event.clientX, event.clientY]); moved = 0; view.setPointerCapture(event.pointerId); view.classList.add('dragging'); });
+view.addEventListener('pointermove', (event) => {
+  const last = touches.get(event.pointerId); if (!last) return;
+  const other = [...touches].find(([id]) => id !== event.pointerId)?.[1], now = [event.clientX, event.clientY];
+  const dx = now[0] - last[0], dy = now[1] - last[1], share = other ? 0.5 : 1;
+  moved += Math.abs(dx) + Math.abs(dy); px += dx * share; py += dy * share;
+  if (other) { const area = view.getBoundingClientRect(), far = (p) => Math.hypot(p[0] - other[0], p[1] - other[1]); zoomAt(zoom * far(now) / Math.max(1, far(last)), (now[0] + other[0]) / 2 - area.left, (now[1] + other[1]) / 2 - area.top); }
+  touches.set(event.pointerId, now); draw();
+});
+const lift = (event) => {
+  if (!touches.delete(event.pointerId)) return;
+  if (!touches.size) view.classList.remove('dragging');
+  if (event.type === 'pointerup' && moved < 4) select(document.elementsFromPoint(event.clientX, event.clientY).map((el) => el.closest('.frame')).find(Boolean)?.id);
+};
+view.addEventListener('pointerup', lift); view.addEventListener('pointercancel', lift);
+document.getElementById('in').onclick = () => zoomAt(zoom * 1.25);
+document.getElementById('out').onclick = () => zoomAt(zoom / 1.25);
+document.getElementById('fit').onclick = () => { select(); show(all); };
+addEventListener('resize', draw);
+show(all);
+</script>
+</body>
+</html>
