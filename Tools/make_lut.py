@@ -85,6 +85,11 @@ LOOKS = {
         bands=[(218, 65, -6, -0.42, 0.0), (300, 50, 0, 0.14, 0.0), (50, 30, -4, 0.16, 0.02),
                (120, 50, 16, -0.08, -0.04), (185, 35, 14, 0.0, 0.0)],
         shadow=(0.004, -0.024, 0.062), mid=(0.030, -0.020, 0.014), light=(0.030, -0.004, -0.115)),
+    # 즉석 필름: 옅게 바랜 색, 녹황색이 도는 뿌연 그림자, 크림색 하이라이트, 물 빠진 하늘
+    "InstantFilm": dict(
+        contrast=0.12, black=0.052, white=0.975, saturation=0.82,
+        bands=[(215, 70, -18, -0.18, 0.08), (120, 60, 8, -0.14, 0.05), (0, 40, 8, 0.08, 0.04), (40, 35, 0, 0.06, 0.03)],
+        shadow=(-0.030, 0.034, 0.024), mid=(0.026, 0.012, -0.022), light=(0.026, 0.004, -0.092)),
 }
 
 
@@ -130,7 +135,10 @@ FUNCTIONS = {"Amelie": amelie, **{name: film_look(look) for name, look in LOOKS.
 def write_cube(path, title, fn):
     n = SIZE - 1
     with open(path, "w", newline="\n") as f:
-        f.write(f'TITLE "{title}"\nLUT_3D_SIZE {SIZE}\n')
+        f.write(f'TITLE "{title}"\n')
+        if title == "InstantFilm":
+            f.write("# FILM INSTANT\n")  # film_engine.c가 즉석 필름용 번짐·부드러움을 쓰게 한다
+        f.write(f"LUT_3D_SIZE {SIZE}\n")
         for b in range(SIZE):
             for g in range(SIZE):
                 for r in range(SIZE):  # R이 가장 빠르게 변함
