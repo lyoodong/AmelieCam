@@ -35,7 +35,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         return engine
     }
 
-    /// `seed`를 프레임마다 바꾸면 그레인이 움직인다.
+    /// `seed`가 바뀔 때마다 그레인 무늬가 바뀐다.
     func preview(_ image: CIImage, shot: ShotSettings, seed: UInt32) -> Preview? {
         let scale = min(1, Self.previewLongEdge / max(image.extent.width, image.extent.height))
         let source = pixels(from: image, scale: scale)

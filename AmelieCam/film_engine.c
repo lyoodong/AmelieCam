@@ -16,13 +16,15 @@ typedef struct {
     float print_black;    // 검정에 더하는 빛(선형)
     float print_mute;     // 진한 색일수록 채도를 줄이는 비율
     float print_grain;    // 검정에도 보이는 무채색 입자의 세기(sRGB 값)
+    int32_t match_grain;  // 1이면 작은 이미지(프리뷰)의 입자를 저장 사진을 줄여 본 세기에 맞춘다
 } fg_effects;
 
 // 버전별 효과 강도. 앱에서 지난 버전으로 되돌릴 때 쓰므로 기존 줄은 고치지 말고 끝에 추가한다.
 // 함께 고칠 곳: LookVersion.swift의 변경 기록.
 enum { FIRST_VERSION = 8 }; // 첫 줄의 버전 번호. v1~v7은 삭제했다.
 static const fg_effects VERSIONS[] = {
-    {0.78f, 0.43f, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f}, // 8
+    {0.78f, 0.43f, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f, 0}, // 8
+    {0.78f, 0.43f, 1.8f, 0.64f, 0.0110f, 0.14f, 0.28f, 1}, // 9
 };
 
 int32_t fg_latest_version(void) {
@@ -49,7 +51,7 @@ struct fg_job {
     float *glow;            // 5면: 하이라이트, 할레이션 임시/결과, 블룸 임시/결과
     float *kernels[3];      // 샤프닝 완화, 할레이션, 블룸
     int32_t radii[3];
-    float grain_step;
+    float grain_step, grain_strength;
     uint32_t noise_x, noise_y;
 };
 
@@ -307,6 +309,9 @@ fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width
     j->kernels[2] = make_kernel(60 * scale / j->factor, &j->radii[2]);
     double grain = 2.2 * scale;
     j->grain_step = (float)(1 / (grain > 1 ? grain : 1));
+    // 입자가 1픽셀보다 작으면 사진을 줄일 때처럼 서로 평균되어 약해진다. 1080 프리뷰에서 0.42배(실측).
+    const int averaged = engine->effects.match_grain && grain < 1;
+    j->grain_strength = engine->effects.print_grain * (float)(averaged ? grain * (0.3 + 0.7 * grain) : 1);
     uint32_t h = seed * 2654435761u;
     j->noise_x = h >> 23;
     j->noise_y = (h >> 14) & (NOISE_N - 1);
@@ -516,7 +521,7 @@ static void final_rows(const fg_job *j, int32_t first, int32_t last) {
             for (int c = 0; c < 3; c++) {
                 float dark = (1 - base[c]) * (1 - wide * wide_tint[c]) * (1 - clamp01(tight * tight_tint[c]));
                 float v = encode(e, (1 - dark) * fx->print_light + fx->print_black);
-                v += fx->print_grain * noise * (0.25f + 3 * v * (1 - v));
+                v += j->grain_strength * noise * (0.25f + 3 * v * (1 - v));
                 out[c] = (uint8_t)(clamp01(v) * 255.0f + 0.5f);
             }
             out[3] = 255;

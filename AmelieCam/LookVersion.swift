@@ -12,6 +12,8 @@ struct LookVersion: Identifiable {
     let detail: String
     /// 최신 LUT와 다른 파일을 쓰는 룩만 적는다.
     var luts: [Look: String] = [:]
+    /// 프리뷰의 입자 무늬가 1초에 바뀌는 횟수. nil이면 프레임마다 바뀐다.
+    var previewGrainRate: Double?
 
     var name: String { "v\(id)" }
     var isLatest: Bool { id == Self.latest.id }
@@ -22,7 +24,10 @@ struct LookVersion: Identifiable {
 
     /// 최신순.
     static let all: [LookVersion] = [
+        LookVersion(id: 9, date: "2026-12-27", title: "프리뷰 입자 차분하게",
+                    detail: "입자가 천천히 바뀌고 저장 사진과 같은 세기로 보임. 저장 사진은 v8과 같음",
+                    previewGrainRate: 6),
         LookVersion(id: 8, date: "2026-12-27", title: "시네틴트식 비네팅",
-                    detail: "모서리만 깊게 어둡게. 흰색은 낮추고 검정은 살짝 띄운 필름 프린트 느낌과 굵은 입자")
+                    detail: "모서리만 깊게 어둡게. 흰색은 낮추고 검정은 살짝 띄운 필름 프린트 느낌과 굵은 입자. 아멜리에는 색을 더 과감하게")
     ]
 }

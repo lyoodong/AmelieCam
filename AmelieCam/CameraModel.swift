@@ -32,10 +32,15 @@ final class CameraModel: ObservableObject {
         let settings = self.settings
 
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
-        var seed: UInt32 = 0
+        var frameCount: UInt32 = 0
         service.onFrame = { [weak preview] image in
-            seed &+= 1
-            guard let frame = processor.preview(image, shot: settings.get(), seed: seed) else { return }
+            frameCount &+= 1
+            let shot = settings.get()
+            // 같은 seed면 입자 무늬가 그대로 멈춰 있다.
+            let seed = shot.version.previewGrainRate.map {
+                UInt32(truncatingIfNeeded: Int(ProcessInfo.processInfo.systemUptime * $0))
+            } ?? frameCount
+            guard let frame = processor.preview(image, shot: shot, seed: seed) else { return }
             DispatchQueue.main.async { preview?.show(frame) }
         }
         service.onCaptureFinished = { [weak self] in
