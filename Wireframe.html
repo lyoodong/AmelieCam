@@ -82,7 +82,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 <script>
 // 치수는 CameraLayout.swift와 같은 식으로 852×393pt(아이폰 15를 가로로) 기준으로 계산한다.
 const W = 852, H = 393, SAFE = { side: 59, bottom: 21 }, BAR = 0.0973, LINE = 0.0025;
-const at = { ratio: [W - 174, H / 2], grid: [W - 94, 60], shutter: [W - 94, H / 2], album: [W - 94, H - 60], version: [W - 34, 60] };
+const at = { ratio: [W - 174, H / 2], grid: [W - 94, 60], shutter: [W - 94, H / 2], album: [W - 94, H - 60], version: [W - 34, 60], motion: [W - 34, 104] };
 const finder = (ratio) => {
   const aspect = ratio === '4:3' ? 4 / 3 : 16 / 9, left = SAFE.side, right = W - 208, height = Math.min(H / (1 + 2 * BAR), (right - left + 8) / aspect), width = height * aspect;
   return { x: (left + right - width) / 2, y: (H - height) / 2, width, height };
@@ -103,7 +103,7 @@ function camera({ ratio = '4:3', grid = true, caption = '실시간 프리뷰\n(�
     <div class="round${off}" style="${round(at.album, 56)}"><i>사진</i></div>
     <div class="round shutter${busy || !ready ? ' off' : ''}" style="${round(at.shutter, 88)}"><i></i></div>
     <div class="round${off}" style="${round(at.grid, 56)}"><i style="${grid ? '' : 'background:none;border:0'}">${gridIcon}</i></div>
-    <div class="abs${off}" style="left:${at.version[0] - 22}px;top:${at.version[1] - 10}px;width:44px;height:20px;border:1.5px solid var(--line);border-radius:10px;font-size:11px;line-height:17px;text-align:center;font-weight:600">V4</div>${over}`, false);
+    ${[['V4', at.version], ['물방울', at.motion]].map(([name, [x, y]]) => `<div class="abs${off}" style="left:${x - 22}px;top:${y - 10}px;width:44px;height:20px;border:1.5px solid var(--line);border-radius:10px;font-size:11px;line-height:17px;text-align:center;font-weight:600">${name}</div>`).join('')}${over}`, false);
 }
 const list5 = W - SAFE.side * 2, cell = (list5 - 8) / 5, saved = (x, y, width, height, inside = '') => `<div class="bars" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px"></div><div class="photo" style="left:${x}px;top:${y + height * BAR / (1 + 2 * BAR)}px;width:${width}px;height:${height / (1 + 2 * BAR)}px;border:0">${inside}</div>`;
 const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
@@ -112,8 +112,8 @@ const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">�
 const shown = H - 44 - SAFE.bottom, shownWidth = shown / (1 + 2 * BAR) * 4 / 3;
 const pager = (over = '') => phone(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div>${saved((W - shownWidth) / 2, 45, shownWidth, shown, '<div class="cap">찍은 사진 (필터 적용)\n← 좌우로 넘기기 →</div>')}${over}`);
 
-const f43 = finder('4:3'), pins = [[f43.y + 40, f43.x + 40], [f43.y - 16, f43.x + f43.width / 2], [at.ratio[1] - 82, at.ratio[0]], [at.shutter[1] - 40, at.shutter[0] + 46], [at.album[1], at.album[0] + 50], [at.grid[1], at.grid[0] - 50], [at.version[1] + 30, at.version[0]]];
-const spec = [['프리뷰', `필터 없이 카메라 그대로 보여 준다. 필터는 찍은 사진에서만 보인다. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}, 16:9는 ${Math.round(finder('16:9').width)}×${Math.round(finder('16:9').height)}`], ['검은 프레임', '화면 위아래 여백 32를 검은 띠로 쓴다. 옆에는 아주 얇은 선만 있고, 사진 위아래 끝은 부드럽게 사라진다. 저장하는 사진에도 같은 비율로 들어간다'], ['비율 토글', '4:3과 16:9. 칸마다 44×64'], ['셔터', '지름 88. 누르면 살짝 작아지고 상징색 띠가 둘레를 약 1초 동안 한 바퀴 돈다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '누르면 필름 버전을 고르는 창이 뜬다. 선택을 기억한다']];
+const f43 = finder('4:3'), pins = [[f43.y + 40, f43.x + 40], [f43.y - 16, f43.x + f43.width / 2], [at.ratio[1] - 82, at.ratio[0]], [at.shutter[1] + 40, at.shutter[0] + 46], [at.album[1], at.album[0] + 50], [at.grid[1], at.grid[0] - 50], [at.version[1] - 26, at.version[0]], [at.motion[1] + 26, at.motion[0]]];
+const spec = [['프리뷰', `필터 없이 카메라 그대로 보여 준다. 필터는 찍은 사진에서만 보인다. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}, 16:9는 ${Math.round(finder('16:9').width)}×${Math.round(finder('16:9').height)}`], ['검은 프레임', '화면 위아래 여백 32를 검은 띠로 쓴다. 옆에는 아주 얇은 선만 있고, 사진 위아래 끝은 부드럽게 사라진다. 저장하는 사진에도 같은 비율로 들어간다'], ['비율 토글', '4:3과 16:9. 칸마다 44×64'], ['셔터', '지름 88. 누르면 살짝 작아지고 상징색 띠가 둘레를 약 1초 동안 한 바퀴 돈다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '누르면 필름 버전을 고르는 창이 뜬다. 선택을 기억한다'], ['동작 버튼 (임시)', '누를 때마다 물방울과 필름 감기가 바뀐다. 선택을 기억한다']];
 const apps = [['BDNM T&amp;O', '청록·주황', 2], ['BDNM G&amp;R', '초록·빨강', 4], ['BDNM P&amp;Y', '보라·노랑', 2]];
 
 // 화면: [번호와 이름, 열, 행, 내용]
@@ -125,7 +125,7 @@ const frames = {
   focus: ['초점 맞추기', 2, 0, camera({ caption: '', inside: `<div class="focus big" style="left:${f43.width * .6 - 54}px;top:${f43.height * .4 - 54}px"></div><div class="focus" style="left:${f43.width * .6 - 36}px;top:${f43.height * .4 - 36}px"></div><div class="msg" style="top:68%;font-size:15px;color:#4a4a4a">1.5배 크기에서 줄어들고<br>1.2초 뒤 사라진다</div>` })],
   first: ['첫 실행', 0, 1, camera({ ready: false, over: '<div class="shade"></div><div class="alert"><p><b>카메라 접근 요청</b>필름 룩 사진을 촬영하기 위해<br>카메라를 사용합니다.</p><div><span>허용 안 함</span><span>허용</span></div></div>' })],
   main: ['촬영 4:3', 1, 1, camera()],
-  saving: ['촬영 후 처리 중', 2, 1, camera({ caption: '', inside: '<div class="msg" style="font-size:15px;top:34%">찍는 순간 프리뷰가 잠깐 흐려지고, 처리하는 동안<br>프리뷰 끝에 물방울이 맺힌다. 처리가 끝나면<br>떨어져 찍은 사진 버튼에 들어간다</div>', over: `<svg class="abs" style="left:0;top:0" width="${W}" height="${H}" fill="var(--fill)" stroke="var(--ink)" stroke-width="1.5"><path d="M${f43.x + f43.width - 2} ${f43.y + f43.height - 78}q3 16 20 16a18 18 0 0 1 0 36q-17 0 -20 16"/><path d="M${f43.x + f43.width + 50} ${H - 74}L${at.album[0] - 38} ${at.album[1]}" stroke="var(--flow)" stroke-width="3" stroke-dasharray="6 6" fill="none" marker-end="url(#tip)"/></svg>` })],
+  saving: ['촬영 후 처리 중', 2, 1, camera({ caption: '', inside: '<div class="msg" style="font-size:15px;top:34%"><b>물방울</b>: 처리하는 동안 프리뷰 끝에 맺혔다가<br>끝나면 찍은 사진 버튼에 들어간다<br><b>필름</b>: 찍은 장면이 프레임째 밀려나 버튼에 들어가고<br>처리가 끝나면 필름 색이 입혀진다</div>', over: `<svg class="abs" style="left:0;top:0" width="${W}" height="${H}" fill="var(--fill)" stroke="var(--ink)" stroke-width="1.5"><path d="M${f43.x + f43.width - 2} ${f43.y + f43.height - 78}q3 16 20 16a18 18 0 0 1 0 36q-17 0 -20 16"/><path d="M${f43.x + f43.width + 50} ${H - 74}L${at.album[0] - 38} ${at.album[1]}" stroke="var(--flow)" stroke-width="3" stroke-dasharray="6 6" fill="none" marker-end="url(#tip)"/></svg>` })],
   failed: ['저장 실패', 3, 1, camera({ over: '<div class="shade"></div><div class="alert"><p><b>알림</b>사진을 저장하지 못했습니다.<br>저장 공간을 확인해 주세요.</p><div><span>확인</span></div></div>' })],
   versions: ['버전 고르기 (임시)', 0, 2, camera({ over: '<div class="shade"></div><div class="sheet"><div><p>필름 버전</p>' + ['V1', 'V2', 'V3', 'V4 (사용 중)'].map((name) => `<strong style="border-top:1px solid var(--fill)">${name}</strong>`).join('') + '</div><div>취소</div></div>' })],
   album: ['찍은 사진 목록', 1, 2, album(11)],
@@ -138,7 +138,7 @@ const frames = {
 const flows = [
   ['first', 'main', '허용'], ['first', 'denied', '허용 안 함'], ['main', 'wide', '비율 토글', true], ['main', 'focus', '프리뷰 탭', false, 0.2],
   ['versions', 'main', '버전 버튼 / 선택', true],
-  ['main', 'saving', '셔터\n물방울이 들어가면 끝', true], ['saving', 'failed', '저장 실패'], ['main', 'album', '찍은 사진 / 닫기', true],
+  ['main', 'saving', '셔터\n사진이 버튼에 들어가면 끝', true], ['saving', 'failed', '저장 실패'], ['main', 'album', '찍은 사진 / 닫기', true],
   ['album', 'pager', '사진 탭 / 뒤로', true], ['pager', 'remove', '삭제 / 취소\n지우면 다음 사진', true], ['remove', 'empty', '마지막 사진을\n지우면'],
 ];
 
@@ -154,7 +154,7 @@ rows.forEach((title, row) => {
 });
 list.insertAdjacentHTML('beforeend', '<p>끌어서 이동<br>Ctrl+휠 또는 두 손가락으로 확대</p>');
 put(`<div class="note" style="left:${X(3) + W + 60}px;top:${Y(0)}px;width:560px"><ol>${spec.map(([name, text], i) => `<li><span class="pin">${i + 1}</span><b>${name}</b>${text}</li>`).join('')}</ol></div>`);
-put(`<div class="note" style="left:${X(4)}px;top:${Y(1)}px;width:560px"><b>앱별 차이</b>화면은 셋 다 같고 색과 버전 수만 다르다.<table style="margin-top:20px">${apps.map(([name, color, count]) => `<tr><td><b>${name}</b>${color}</td><td style="text-align:right">${pill(Array.from({ length: count }, (_, i) => `V${i + 1}`), count - 1, 52)}</td></tr>`).join('')}</table></div>`);
+put(`<div class="note" style="left:${X(4)}px;top:${Y(1) + 50}px;width:560px"><b>앱별 차이</b>화면은 셋 다 같고 색과 버전 수만 다르다.<table style="margin-top:20px">${apps.map(([name, color, count]) => `<tr><td><b>${name}</b>${color}</td><td style="text-align:right">${pill(Array.from({ length: count }, (_, i) => `V${i + 1}`), count - 1, 52)}</td></tr>`).join('')}</table></div>`);
 
 for (const [from, to, text, both, at = 0.5] of flows) {
   const [, c1, r1] = frames[from], [, c2, r2] = frames[to], gap = 10;
