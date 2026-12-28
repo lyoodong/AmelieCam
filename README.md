@@ -4,16 +4,16 @@
 
 | 스키마 | 앱 이름 | 번들 ID | 룩 |
 |---|---|---|---|
-| `BDNM-TNO` | BDNM T&O | `com.bdnm.tno` | 중경삼림 1~2 (청록·주황) |
-| `BDNM-GNR` | BDNM G&R | `com.bdnm.gnr` | 아멜리에 1~5 (초록·빨강) |
-| `BDNM-PNY` | BDNM P&Y | `com.bdnm.pny` | 라라랜드 1~2 (보라·노랑) |
+| `BDNM-TNO` | BDNM T&O | `com.bdnm.tno` | 중경삼림 1~3 (청록·주황) |
+| `BDNM-GNR` | BDNM G&R | `com.bdnm.gnr` | 아멜리에 1~6 (초록·빨강) |
+| `BDNM-PNY` | BDNM P&Y | `com.bdnm.pny` | 라라랜드 1~3 (보라·노랑) |
 
 - **화면 와이어프레임**: `Wireframe.html`을 브라우저로 열기
 - **목업 프레임**: `MockupFrame.html`. 앱의 촬영 화면과 같은 치수·동작으로 찍어 보고 결과를 볼 수 있음
 - **아이폰 앱**: Xcode 16 이상에서 `AmelieCam.xcodeproj` 열기 → 타깃마다 Team 선택 → 위쪽에서 스키마를 고르고 iOS 17 이상 실제 아이폰에서 실행
 - **앱마다 다른 것**: LUT, 아이콘(`Assets.xcassets`의 `AppIcon-…`), 이름, 번들 ID. 어느 LUT를 쓸지는 `Film.swift`가 정하고, 파일은 타깃의 Copy Bundle Resources에도 넣어야 함. 나머지 코드와 빌드 설정은 공통
 - **엔진**: `AmelieCam/film_engine.c` 하나로 촬영한 사진을 처리. PC 검사 도구도 같은 파일을 사용
-- **필름 버전**: 격자 버튼 옆의 임시 버튼(V5 등)을 눌러 고름. 마지막 선택을 기억하고, 새 버전이 추가되면 새 버전부터 보여 줌
+- **필름 버전**: 격자 버튼 옆의 임시 버튼(V6 등)을 눌러 고름. 마지막 선택을 기억하고, 새 버전이 추가되면 새 버전부터 보여 줌
 - **앱이 없는 룩**: 콜 미 바이 유어 네임은 `LUT/`에 파일만 있음
 - **화면 비율·화각**: 앱은 4:3과 16:9. 후면 카메라만 쓰고 화각은 35mm 렌즈에 맞춤
 - **화면 방향**: 가로 고정(다이내믹 아일랜드가 왼쪽). 배치 계산은 `CameraLayout.swift`
