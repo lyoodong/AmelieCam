@@ -53,10 +53,10 @@ final class Backdrop: ObservableObject {
     }
 }
 
-/// 검은 프레임의 양옆에서 가장 밝고, 화면의 양 끝으로 갈수록 어두워지는 배경.
+/// 필름 액자의 양옆에서 가장 밝고, 화면의 양 끝으로 갈수록 어두워지는 배경.
 struct BackdropView: View {
     @ObservedObject var backdrop: Backdrop
-    /// 검은 프레임의 자리.
+    /// 필름 액자의 자리.
     let framed: CGRect
 
     /// 화면 끝에서 덮는 검은색의 진하기. 밝기가 24%에서 5%로 내려간다.

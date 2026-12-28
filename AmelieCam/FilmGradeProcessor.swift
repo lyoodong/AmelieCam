@@ -46,7 +46,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
                        backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
     }
 
-    /// 룩을 적용하고 크롭한 뒤 검은 프레임을 둘러 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
+    /// 룩을 적용하고 크롭한 뒤 필름 액자를 둘러 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
     func encodePhoto(_ photoData: Data, metadata: [String: Any], shot: ShotSettings) -> Data? {
         guard let input = CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         let source = pixels(from: input, scale: 1)

@@ -21,11 +21,9 @@ struct CameraScreen: View {
                                           aspect: model.shot.ratio.aspect)
                 ZStack {
                     BackdropView(backdrop: model.backdrop, framed: layout.frame)
-                    Color.black
-                        .frame(width: layout.frame.width, height: layout.frame.height)
-                        .position(x: layout.frame.midX, y: layout.frame.midY)
-                        .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+                    framed(Color.black, layout)
                     viewfinder(layout)
+                    framed(FilmFrame(photo: layout.photo.size), layout)
                     ratioPicker.position(layout.ratioPicker)
                     gridToggle.position(layout.grid)
                     shutter.position(layout.shutter)
@@ -84,6 +82,14 @@ struct CameraScreen: View {
             .disabled(model.status != .ready)
     }
 
+    /// 필름 액자의 자리를 채운다. 비율을 바꾸면 프리뷰와 함께 움직인다.
+    private func framed(_ content: some View, _ layout: CameraLayout) -> some View {
+        content
+            .frame(width: layout.frame.width, height: layout.frame.height)
+            .position(x: layout.frame.midX, y: layout.frame.midY)
+            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+    }
+
     private func viewfinder(_ layout: CameraLayout) -> some View {
         PreviewContainer(view: model.preview)
             .opacity(model.isBusy ? 0.35 : 1)
@@ -95,7 +101,6 @@ struct CameraScreen: View {
                         .allowsHitTesting(false)
                 }
             }
-            .overlay { EdgeFade(depth: layout.soft) }
             .overlay { statusOverlay }
             .overlay {
                 if let focusMark {
@@ -334,22 +339,27 @@ private struct FocusBox: View {
     }
 }
 
-/// 프리뷰의 위아래 끝이 검은 프레임으로 부드럽게 사라지게 한다. 저장하는 사진도 같다.
-private struct EdgeFade: View {
-    let depth: CGFloat
-
-    private static let stops = (0...8).map { step -> Gradient.Stop in
-        let t = Double(step) / 8
-        return Gradient.Stop(color: .black.opacity(1 - t * t * (3 - 2 * t)), location: CGFloat(t))
-    }
+/// 프리뷰 위에 얹는 필름 액자. 저장하는 사진에 두르는 것과 같은 그림이다.
+private struct FilmFrame: View {
+    /// 프리뷰의 크기(pt).
+    let photo: CGSize
+    @Environment(\.displayScale) private var displayScale
+    @State private var picture: CGImage?
 
     var body: some View {
-        VStack(spacing: 0) {
-            LinearGradient(stops: Self.stops, startPoint: .top, endPoint: .bottom).frame(height: depth)
-            Spacer(minLength: 0)
-            LinearGradient(stops: Self.stops, startPoint: .bottom, endPoint: .top).frame(height: depth)
+        ZStack {
+            if let picture {
+                Image(decorative: picture, scale: displayScale).resizable()
+            }
         }
         .allowsHitTesting(false)
+        .task(id: photo) {
+            let width = Int((photo.width * displayScale).rounded()), height = Int((photo.height * displayScale).rounded())
+            guard width > 0, height > 0 else { return }
+            let drawn = await Task.detached { FilmEngine.emptyFrame(width: width, height: height) }.value
+            guard !Task.isCancelled, let space = CGColorSpace(name: CGColorSpace.displayP3) else { return }
+            picture = drawn.makeImage(colorSpace: space, alpha: .premultipliedLast)
+        }
     }
 }
 

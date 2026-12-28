@@ -545,50 +545,144 @@ void fg_run(const fg_job *job, int32_t pass, int32_t first, int32_t last) {
     }
 }
 
-// ---- 검은 프레임 ----
+// ---- 필름 액자 ----
+// 치수의 단위는 pt이고 사진의 짧은 변이 FRAME_SHORT다(393pt 화면에 놓인 프리뷰의 높이).
+// u, v는 긴 변이 가로로 오게 눕힌 사진의 왼쪽 위에서 잰 자리다. 세로 사진은 촬영 화면에서 보이던 그대로
+// 위쪽 띠가 오른쪽에 온다.
+
+#define FRAME_SHORT 329.0f
+#define PRINT_CELL 0.6f // 글씨를 이루는 점의 간격
+enum { FRAME_SAMPLES = 4, GLYPH_WIDTH = 5, GLYPH_HEIGHT = 7, GLYPH_ADVANCE = 8 };
+
+typedef struct {
+    float unit, width; // 1pt의 픽셀 수, 사진의 긴 변(pt)
+    int32_t longer, shorter, bar, line, portrait, notches, letters;
+    const char *print;
+} frame_shape;
+
+// 위쪽 띠의 안쪽 선: 사진 폭에서의 자리(0~1)와 사진을 덮는 깊이
+static const float FRAME_EDGE[][2] = {
+    {0, 1.3f}, {0.066f, 2.2f}, {0.129f, 3.0f}, {0.205f, 3.6f}, {0.3f, 3.9f}, {0.775f, 4.0f}, {0.788f, 0.9f},
+    {0.884f, 0.9f}, {0.897f, 3.8f}, {0.944f, 3.8f}, {0.957f, 0.9f}, {1, 0.9f}};
+static const float FRAME_TICKS[] = {0.03f, 0.036f, 0.042f, 0.072f, 0.1f}; // 위쪽 띠의 주황색 눈금 자리(0~1)
+static const float FRAME_AMBER[3] = {0.910f, 0.576f, 0.165f}, FRAME_WHITE[3] = {1, 1, 1};
+
+// 앱 이름에 쓰는 글자만 있다. 한 줄이 5비트다.
+static const struct { char letter; uint8_t rows[GLYPH_HEIGHT]; } GLYPHS[] = {
+    {'B', {30, 17, 17, 30, 17, 17, 30}}, {'D', {30, 17, 17, 17, 17, 17, 30}}, {'N', {17, 25, 21, 19, 17, 17, 17}},
+    {'M', {17, 27, 21, 21, 17, 17, 17}}, {'T', {31, 4, 4, 4, 4, 4, 4}},       {'O', {14, 17, 17, 17, 17, 17, 14}},
+    {'G', {14, 17, 16, 23, 17, 17, 14}}, {'R', {30, 17, 17, 30, 20, 18, 17}}, {'P', {30, 17, 17, 30, 16, 16, 16}},
+    {'Y', {17, 17, 10, 4, 4, 4, 4}},     {'&', {12, 18, 20, 8, 21, 18, 13}}};
 
 fg_rect fg_frame_place(int32_t width, int32_t height, int32_t *full_width, int32_t *full_height) {
-    int32_t portrait = height > width;
-    int32_t longer = portrait ? height : width, shorter = portrait ? width : height;
-    int32_t bar = (int32_t)(shorter * FG_FRAME_BAR + 0.5), line = (int32_t)(longer * FG_FRAME_LINE + 0.5);
+    int32_t portrait = height > width, shorter = portrait ? width : height;
+    int32_t bar = (int32_t)(shorter * FG_FRAME_BAR + 0.5), line = (int32_t)(shorter * FG_FRAME_LINE + 0.5);
     fg_rect r = {portrait ? bar : line, portrait ? line : bar, width, height};
     *full_width = width + r.x * 2;
     *full_height = height + r.y * 2;
     return r;
 }
 
-// 띠에서 distance만큼 떨어진 사진 픽셀에 남는 빛(0~1)
-static float frame_light(int32_t distance, float soft) {
-    float t = ((float)distance + 0.5f) / soft;
-    return t >= 1 ? 1 : t * t * (3 - 2 * t);
+static float edge_depth(float place) {
+    size_t i = 1, last = sizeof FRAME_EDGE / sizeof FRAME_EDGE[0] - 1;
+    while (i < last && place > FRAME_EDGE[i][0]) i++;
+    const float *a = FRAME_EDGE[i - 1], *b = FRAME_EDGE[i];
+    return a[1] + (b[1] - a[1]) * (place - a[0]) / (b[0] - a[0]);
 }
 
-static void dim(uint8_t *pixel, float light) {
-    for (int32_t c = 0; c < 3; c++) pixel[c] = (uint8_t)((float)pixel[c] * light + 0.5f);
+// 반지름 r로 둥근 모서리의 바깥인가. x, y는 두 변에서 떨어진 거리.
+static int outside_corner(float x, float y, float r) {
+    x = r - x;
+    y = r - y;
+    return x > 0 && y > 0 && x * x + y * y > r * r;
 }
 
-void fg_frame_draw(const uint8_t *photo, int32_t width, int32_t height, uint8_t *framed) {
+static int is_covered(const frame_shape *f, float u, float v) {
+    float top = v - edge_depth(u / f->width), right = f->width - u, bottom = FRAME_SHORT - v;
+    if (top < 0 || outside_corner(u, top, 4.5f) || outside_corner(right, top, 2) ||
+        outside_corner(u, bottom, 1.5f) || outside_corner(right, bottom, 1.5f)) return 1;
+    for (int32_t i = 0; i < f->notches; i++) {
+        float y = v - FRAME_SHORT * 0.13f - 13.0f * (float)i;
+        if (right * right + y * y < 1.7f * 1.7f) return 1;
+    }
+    return 0;
+}
+
+// 글씨는 오른쪽 가장자리 한가운데에서 아래로 읽는다. 세로 사진에서는 거꾸로 서지 않게 제자리에서 돌린다.
+static int is_printed(const frame_shape *f, float u, float v) {
+    float x = (v - FRAME_SHORT * 0.5f) / PRINT_CELL, y = (f->width - 5.5f - u) / PRINT_CELL + GLYPH_HEIGHT * 0.5f;
+    float length = (float)(f->letters * GLYPH_ADVANCE - (GLYPH_ADVANCE - GLYPH_WIDTH));
+    if (f->portrait) {
+        x = length - x;
+        y = GLYPH_HEIGHT - y;
+    }
+    if (x < 0 || y < 0 || x >= length || y >= GLYPH_HEIGHT) return 0;
+    int32_t column = (int32_t)x % GLYPH_ADVANCE, row = (int32_t)y;
+    float dx = x - (float)(int32_t)x - 0.5f, dy = y - (float)row - 0.5f;
+    if (column >= GLYPH_WIDTH || dx * dx + dy * dy > 0.36f) return 0;
+    for (size_t i = 0; i < sizeof GLYPHS / sizeof GLYPHS[0]; i++)
+        if (GLYPHS[i].letter == f->print[(int32_t)x / GLYPH_ADVANCE]) return GLYPHS[i].rows[row] >> (GLYPH_WIDTH - 1 - column) & 1;
+    return 0;
+}
+
+static float overlap(float a0, float a1, float b0, float b1) {
+    float from = a0 > b0 ? a0 : b0, to = a1 < b1 ? a1 : b1;
+    return to > from ? to - from : 0;
+}
+
+static void lay(float *pixel, const float *color, float alpha) {
+    for (int32_t c = 0; c < 3; c++) pixel[c] = pixel[c] * (1 - alpha) + (color ? color[c] * alpha : 0);
+    pixel[3] = pixel[3] * (1 - alpha) + alpha;
+}
+
+// x, y: 눕힌 프레임에서의 픽셀. pixel: 사진의 색(0~1), 사진 밖이면 불투명한 검은색
+static void frame_pixel(const frame_shape *f, int32_t x, int32_t y, float *pixel) {
+    float size = 1 / f->unit, u = (float)(x - f->line) * size, v = (float)(y - f->bar) * size;
+    if (v < 0) { // 위쪽 띠의 희미한 선과 눈금
+        float line = overlap(v, v + size, -17.9f, -17.3f) * f->unit, tick = 0;
+        for (size_t i = 0; i < sizeof FRAME_TICKS / sizeof FRAME_TICKS[0]; i++)
+            tick += overlap(u, u + size, FRAME_TICKS[i] * f->width, FRAME_TICKS[i] * f->width + 1.2f);
+        lay(pixel, FRAME_WHITE, line * 0.11f);
+        lay(pixel, FRAME_AMBER, tick * overlap(v, v + size, -19.5f, -15.9f) * f->unit * f->unit);
+    }
+    if (x < f->line || y < f->bar || x >= f->line + f->longer || y >= f->bar + f->shorter) return;
+    int nears_edge = v < 9 || v + size > FRAME_SHORT - 2 || u + size > f->width - 2, nears_print = u + size > f->width - 8;
+    if (!nears_edge && !nears_print) return;
+    int32_t covered = 0, printed = 0;
+    for (int32_t i = 0; i < FRAME_SAMPLES * FRAME_SAMPLES; i++) {
+        float su = u + ((float)(i % FRAME_SAMPLES) + 0.5f) * size / FRAME_SAMPLES;
+        float sv = v + ((float)(i / FRAME_SAMPLES) + 0.5f) * size / FRAME_SAMPLES;
+        if (nears_edge) covered += is_covered(f, su, sv);
+        if (nears_print) printed += is_printed(f, su, sv);
+    }
+    lay(pixel, NULL, (float)covered / (FRAME_SAMPLES * FRAME_SAMPLES));
+    lay(pixel, FRAME_AMBER, (float)printed * 0.9f / (FRAME_SAMPLES * FRAME_SAMPLES));
+}
+
+void fg_frame_draw(const uint8_t *photo, int32_t width, int32_t height, const char *print, int32_t notches,
+                   uint8_t *framed) {
     int32_t full_width, full_height, portrait = height > width;
     fg_rect place = fg_frame_place(width, height, &full_width, &full_height);
-    float soft = (float)((portrait ? height : width) * FG_FRAME_SOFT);
+    frame_shape f = {.portrait = portrait, .notches = notches, .print = print, .letters = (int32_t)strlen(print),
+                     .longer = portrait ? height : width, .shorter = portrait ? width : height,
+                     .bar = portrait ? place.x : place.y, .line = portrait ? place.y : place.x};
+    f.unit = (float)f.shorter / FRAME_SHORT;
+    f.width = (float)f.longer / f.unit;
+    int32_t margin = (int32_t)(9 * f.unit) + 1; // 액자의 무늬는 이보다 안쪽으로 들어오지 않는다
     for (int32_t y = 0; y < full_height; y++) {
-        uint8_t *line = framed + (size_t)y * full_width * 4;
         for (int32_t x = 0; x < full_width; x++) {
-            line[x * 4] = line[x * 4 + 1] = line[x * 4 + 2] = 0;
-            line[x * 4 + 3] = 255;
-        }
-        int32_t row = y - place.y;
-        if (row < 0 || row >= height) continue;
-        uint8_t *out = line + (size_t)place.x * 4;
-        memcpy(out, photo + (size_t)row * width * 4, (size_t)width * 4);
-        if (portrait) { // 띠가 양옆에 있다
-            for (int32_t x = 0; x < width / 2 && frame_light(x, soft) < 1; x++) {
-                dim(out + (size_t)x * 4, frame_light(x, soft));
-                dim(out + (size_t)(width - 1 - x) * 4, frame_light(x, soft));
+            int32_t column = x - place.x, row = y - place.y;
+            uint8_t *out = framed + ((size_t)y * full_width + x) * 4;
+            if (photo && column >= margin && row >= margin && column < width - margin && row < height - margin) {
+                memcpy(out, photo + ((size_t)row * width + column) * 4, 4);
+                continue;
             }
-        } else {
-            float light = frame_light(row < height - 1 - row ? row : height - 1 - row, soft);
-            if (light < 1) for (int32_t x = 0; x < width; x++) dim(out + (size_t)x * 4, light);
+            int is_photo = column >= 0 && row >= 0 && column < width && row < height;
+            float pixel[4] = {0, 0, 0, is_photo ? 0 : 1};
+            if (is_photo && photo)
+                for (int32_t c = 0; c < 4; c++) pixel[c] = (float)photo[((size_t)row * width + column) * 4 + c] / 255;
+            frame_pixel(&f, portrait ? y : x, portrait ? full_width - 1 - x : y, pixel);
+            for (int32_t c = 0; c < 4; c++) out[c] = (uint8_t)(pixel[c] * 255 + 0.5f);
         }
     }
 }
