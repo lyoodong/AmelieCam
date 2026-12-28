@@ -22,11 +22,19 @@ struct CameraScreen: View {
                 ZStack {
                     BackdropView(backdrop: model.backdrop, photo: layout.photo)
                     viewfinder(layout)
-                    ratioPicker.position(layout.ratioPicker)
+                    ShotInfoLine(info: model.info, edge: .top)
+                        .frame(width: layout.photo.width, height: CameraLayout.infoHeight)
+                        .position(layout.topInfo)
+                        .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+                    ShotInfoLine(info: model.info, edge: .bottom)
+                        .frame(width: layout.photo.width, height: CameraLayout.infoHeight)
+                        .position(layout.bottomInfo)
+                        .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+                    ratioSwitch.position(layout.ratioSwitch)
                     gridToggle.position(layout.grid)
-                    shutter.position(layout.shutter)
                     albumButton.position(layout.album)
                     versionButton.position(layout.version)
+                    shutter.position(layout.shutter)
                 }
             }
             .ignoresSafeArea()
@@ -50,16 +58,14 @@ struct CameraScreen: View {
         }
     }
 
-    /// 임시: 필름 버전을 고르는 버튼. 배치를 건드리지 않게 격자 버튼 옆 구석에 둔다.
+    /// 임시: 필름 버전을 고르는 버튼.
     private var versionButton: some View {
         Button { showsVersions = true } label: {
-            Text("V\(model.shot.version + 1)")
-                .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.6))
-                .frame(width: 44, height: 20)
-                .background(controlRim, in: Capsule())
-                .frame(width: 56, height: 44)
-                .contentShape(Rectangle())
+            RoundKey {
+                Text("V\(model.shot.version + 1)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white)
+            }
         }
         .disabled(model.status != .ready)
         .accessibilityLabel("필름 버전 \(model.shot.version + 1)")
@@ -73,11 +79,16 @@ struct CameraScreen: View {
         }
     }
 
-    private var ratioPicker: some View {
-        CapsulePicker(options: FrameRatio.allCases, selection: model.shot.ratio,
-                      title: { $0.rawValue }, label: { "비율 \($0.rawValue)" },
-                      select: { focusMark = nil; model.select($0) })
-            .disabled(model.status != .ready)
+    private var ratioSwitch: some View {
+        Button {
+            focusMark = nil
+            model.select(model.shot.ratio == .tall ? .wide : .tall)
+        } label: {
+            RatioSwitch(ratio: model.shot.ratio)
+        }
+        .disabled(model.status != .ready)
+        .accessibilityLabel("화면비")
+        .accessibilityValue("\(model.shot.ratio.rawValue) 대 1")
     }
 
     private func viewfinder(_ layout: CameraLayout) -> some View {
@@ -105,7 +116,7 @@ struct CameraScreen: View {
             }
             .frame(width: layout.photo.width, height: layout.photo.height)
             .background(.black) // 찍는 순간 배경색이 비치지 않게
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 2))
             .contentShape(Rectangle())
             .onTapGesture { location in
                 guard model.focus(at: location) else { return }
@@ -151,12 +162,16 @@ struct CameraScreen: View {
             model.deactivate() // 목록을 보는 동안 카메라를 쉬게 한다
             showsAlbum = true
         } label: {
-            RoundControl(size: 56) {
-                if let thumbnail = model.thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill()
-                } else {
-                    Color.white.opacity(0.18)
+            RoundKey {
+                Group {
+                    if let thumbnail = model.thumbnail {
+                        Image(uiImage: thumbnail).resizable().scaledToFill()
+                    } else {
+                        Color.white.opacity(0.12)
+                    }
                 }
+                .frame(width: 36, height: 36)
+                .clipShape(Circle())
             }
             .modifier(Upright(angle: model.iconAngle))
         }
@@ -186,13 +201,10 @@ struct CameraScreen: View {
 
     private var gridToggle: some View {
         Button { showsGrid.toggle() } label: {
-            RoundControl(size: 56) {
-                ZStack {
-                    Color.white.opacity(showsGrid ? 0.18 : 0)
-                    Image(systemName: "squareshape.split.3x3")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(.white.opacity(showsGrid ? 1 : 0.6))
-                }
+            RoundKey {
+                Image(systemName: "squareshape.split.3x3")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.white.opacity(showsGrid ? 1 : 0.4))
             }
         }
         .disabled(model.status != .ready)
@@ -201,68 +213,63 @@ struct CameraScreen: View {
     }
 
     private var shutter: some View {
-        Button {
-            model.shoot()
-        } label: {
-            RoundControl(size: 88, inset: 7) { Color.white }
-        }
-        .buttonStyle(ShutterStyle())
-        .disabled(model.status != .ready || model.isBusy)
-        .accessibilityLabel("촬영")
+        Button("촬영") { model.shoot() }
+            .buttonStyle(ShutterStyle())
+            .disabled(model.status != .ready || model.isBusy)
+            .accessibilityLabel("촬영") // 버튼 모양이 글자를 그리지 않으므로 따로 알려 준다
     }
 }
 
-/// 버튼 바탕색. 화면 오른쪽은 배경이 어두워 검은색 대신 옅은 흰색을 쓴다.
-private let controlRim = Color.white.opacity(0.12)
-
-/// 하나를 고르는 세로 알약 모양 토글.
-private struct CapsulePicker<Option: Hashable>: View {
-    let options: [Option]
-    let selection: Option
-    let title: (Option) -> String
-    let label: (Option) -> String
-    let select: (Option) -> Void
+/// 화면비 토글 스위치. 어디를 눌러도 다른 쪽으로 넘어간다.
+private struct RatioSwitch: View {
+    let ratio: FrameRatio
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(options, id: \.self) { option in
-                let selected = option == selection
-                Button { select(option) } label: {
-                    Text(title(option))
-                        .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
-                        .frame(width: 44, height: 64)
-                        .background { Capsule().fill(.white.opacity(selected ? 0.18 : 0)).padding(4) }
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(label(option))
-                .accessibilityAddTraits(selected ? .isSelected : [])
+        HStack(spacing: 0) {
+            ForEach(FrameRatio.allCases) { option in
+                Text(option.rawValue)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(option == ratio ? 1 : 0.5))
+                    .frame(width: 70)
             }
         }
-        .background(controlRim, in: Capsule())
+        .frame(width: CameraLayout.panelWidth, height: CameraLayout.switchHeight)
+        .background {
+            Capsule()
+                .fill(.white.opacity(0.18))
+                .frame(width: 70, height: 40)
+                .offset(x: ratio == .tall ? -35 : 35)
+        }
+        .background(.white.opacity(0.07), in: Capsule())
+        .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
+        .contentShape(Capsule())
+        .animation(.easeInOut(duration: 0.25), value: ratio)
     }
 }
 
-/// 옅은 원 안에 한 겹 작은 원이 들어간 버튼 모양. 찍은 사진, 셔터, 격자가 함께 쓴다.
-private struct RoundControl<Content: View>: View {
-    let size: CGFloat
-    var inset: CGFloat = 4
+/// 옅은 테두리를 두른 작은 원 버튼 모양. 격자, 찍은 사진, 버전이 함께 쓴다.
+private struct RoundKey<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         content
-            .frame(width: size - inset * 2, height: size - inset * 2)
-            .clipShape(Circle())
-            .padding(inset)
-            .background(controlRim, in: Circle())
+            .frame(width: CameraLayout.keySize, height: CameraLayout.keySize)
+            .background(.white.opacity(0.07), in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
             .contentShape(Circle())
     }
 }
 
+/// 앱의 상징색 두 개로 그린 얇은 링 셔터. 누르는 동안 안쪽이 살짝 밝아지고 작아진다.
 private struct ShutterStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+        Circle()
+            .fill(.white.opacity(configuration.isPressed ? 0.12 : 0))
+            .strokeBorder(LinearGradient(colors: [Film.accents.tail, Film.accents.head],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2)
+            .frame(width: CameraLayout.shutterSize, height: CameraLayout.shutterSize)
+            .contentShape(Circle())
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
@@ -270,7 +277,7 @@ private struct ShutterStyle: ButtonStyle {
 /// 사진을 처리하는 동안 찍은 사진 버튼의 둘레를 도는 상징색 띠.
 /// 머리가 먼저 한 바퀴를 돌고, 꼬리가 뒤따라와 사라진다. 이를 되풀이한다.
 private struct DevelopingRing: View {
-    private static let width: CGFloat = 4 // 버튼 테두리와 같다
+    private static let width: CGFloat = 3
     static let duration = turn + tailDelay
     private static let turn = 0.6
     private static let tailDelay = 0.35

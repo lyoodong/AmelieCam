@@ -24,10 +24,12 @@ final class CameraModel: ObservableObject {
 
     let preview: PreviewView
     let backdrop = Backdrop()
+    let info = ShotInfo()
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
     private let previewRatio: PreviewRatio
     private let photoQueue = DispatchQueue(label: "camera.photo", qos: .userInitiated)
+    private var device: AVCaptureDevice?
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var subjectObserver: NSObjectProtocol?
@@ -50,7 +52,7 @@ final class CameraModel: ObservableObject {
 
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다. 필터는 촬영한 사진에만 입힌다.
         var lastSample = 0.0
-        service.onFrame = { [weak preview, weak backdrop] image in
+        service.onFrame = { [weak self, weak preview, weak backdrop] image in
             let now = ProcessInfo.processInfo.systemUptime
             let samplesBackdrop = now - lastSample >= Backdrop.interval
             if samplesBackdrop { lastSample = now }
@@ -58,7 +60,10 @@ final class CameraModel: ObservableObject {
                                                 samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
-                if let color = frame.backdrop { backdrop?.update(color) }
+                if let color = frame.backdrop {
+                    backdrop?.update(color)
+                    self?.updateInfo()
+                }
             }
         }
         service.onCaptureFinished = { [weak self] in
@@ -137,6 +142,8 @@ final class CameraModel: ObservableObject {
             return
         }
         status = .ready
+        self.device = device
+        info.start()
 
         let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         rotation = coordinator
@@ -150,6 +157,11 @@ final class CameraModel: ObservableObject {
         subjectObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: device, queue: .main
         ) { [service] _ in service.resetFocus() }
+    }
+
+    /// 배경색을 뽑을 때마다 촬영 정보도 새로 읽는다. 카메라가 쉬는 동안에는 읽지 않는다.
+    private func updateInfo() {
+        if let device { info.update(from: device) }
     }
 
     private func rotationChanged(_ angle: CGFloat) {

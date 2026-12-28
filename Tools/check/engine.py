@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as name:
 
     size = [str(WIDTH), str(HEIGHT)]
     for lut in luts:
-        for ratio in (("4", "3"), ("16", "9")):
+        for ratio in (("143", "100"), ("239", "100")):
             run = subprocess.run([folder / "safe", lut, *ratio, source, *size, folder / "safe.out"],
                                  capture_output=True, text=True)
             if run.returncode:

@@ -24,18 +24,20 @@ enum Film {
 
 /// 셔터를 누르는 순간의 설정. 처리 중에 바꿔도 이미 찍은 사진에는 영향이 없다.
 struct ShotSettings {
-    var ratio: FrameRatio = .fourThree
+    var ratio: FrameRatio = .tall
     /// `Film.luts`에서의 위치. 처음에는 최신 버전을 쓴다.
     var version = Film.luts.count - 1
 }
 
+/// 뷰파인더와 저장하는 사진의 화면비.
 enum FrameRatio: String, CaseIterable, Identifiable {
-    case fourThree = "4:3"
-    case sixteenNine = "16:9"
+    case tall = "1.43"
+    case wide = "2.39"
 
     var id: Self { self }
-    var longSide: Int32 { self == .fourThree ? 4 : 16 }
-    var shortSide: Int32 { self == .fourThree ? 3 : 9 }
+    /// 긴 변과 짧은 변의 비. C 엔진이 정수로 계산해 자른다.
+    var longSide: Int32 { self == .tall ? 143 : 239 }
+    var shortSide: Int32 { 100 }
     /// 가로 화면에서의 가로÷세로.
     var aspect: CGFloat { CGFloat(longSide) / CGFloat(shortSide) }
 }
