@@ -42,6 +42,12 @@ article h2 { margin: 20px 0 0; font-size: 22px; line-height: 1.3; text-align: ce
 /* 프리뷰 양 끝을 아래 버튼(좌우 32)과 한 줄로 맞춘다. 두 비율의 폭이 같다. */
 .shot { border-radius: 12px; }
 .shutter canvas { position: absolute; inset: 0; width: 88px; height: 88px; pointer-events: none; }
+/* 영화 필름 테두리(시험). 프리뷰 양옆 여백 32를 채운다. 구멍은 35mm 영화 필름의 비율(폭 2.8 : 높이 1.98 : 간격 4.75)을 따른다. */
+.film { left: 0; width: 393px; background: #0b0a09; box-shadow: 0 -.5px #ffffff2b, 0 .5px #ffffff2b; transition: top .25s, height .25s; }
+.film::before, .film::after { --hole-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 28.8'%3E%3Crect y='8.4' width='17' height='12' rx='2.6'/%3E%3C/svg%3E"); content: ""; position: absolute; inset: 0 auto 0 8px; width: 17px; background: var(--hole); transition: background .3s; -webkit-mask: var(--hole-shape) 0 0 / 17px 28.8px no-repeat round; mask: var(--hole-shape) 0 0 / 17px 28.8px no-repeat round; }
+.film::after { left: auto; right: 8px; }
+.phone:not(.framed) .film { display: none; }
+.phone.framed .shot { border-radius: 0; box-shadow: none; }
 .drop { left: 0; top: 556px; width: 130px; height: 250px; pointer-events: none; }
 .version { left: 305px; top: 818px; width: 56px; height: 34px; }
 .version span { display: block; width: 44px; margin: 0 auto 14px; border-radius: 10px; background: #ffffff1f; color: #fff9; font-size: 11px; font-weight: 600; line-height: 20px; }
@@ -68,7 +74,7 @@ article h2 { margin: 20px 0 0; font-size: 22px; line-height: 1.3; text-align: ce
 </style>
 </head>
 <body>
-<header><h1>BDNM 목업 프레임</h1><p>프리뷰에는 필터가 없습니다. 촬영하면 처리하는 동안 물방울이 맺히고, 끝나는 순간 결과 버튼으로 떨어집니다.</p><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></header>
+<header><h1>BDNM 목업 프레임</h1><p>프리뷰에는 필터가 없습니다. 촬영하면 처리하는 동안 물방울이 맺히고, 끝나는 순간 결과 버튼으로 떨어집니다.</p><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div><div class="picker" id="frames" role="group" aria-label="프리뷰 테두리"></div></header>
 <main></main>
 <script>
 // 사진: Wilfredo Rodríguez, Hong Kong night street 2, CC0 (위키미디어 공용). plain은 필터 없는 원본, 나머지는 앱 필터를 버전 순서대로 입힌 것
@@ -126,12 +132,12 @@ function paintDrop(canvas, state, box, tex) {
   if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
   if (!state) return g.clearRect(0, 0, W, H);
   const out = g.createImageData(W, H), data = out.data, { y: cy, r, sx, sy, film, glow } = state, least = Math.min(sx, sy);
-  const bottom = box.y + box.height, mx = box.x + box.width / 2, my = box.y + box.height / 2, hx = box.width / 2 - 12, hy = box.height / 2 - 12;
+  const bottom = box.y + box.height, mx = box.x + box.width / 2, my = box.y + box.height / 2, corner = framed ? 0 : 12, hx = box.width / 2 - corner, hy = box.height / 2 - corner;
   const pull = 20 * clamp((Math.abs(cy - drop.y) - 4) / 40); // 버튼 안에 들어오면 테두리로 번지지 않는다
   for (let j = 0, i = 0; j < H; j++) for (let k = 0; k < W; k++, i += 4) {
     const x = left + (k + .5) / scale, y = top + (j + .5) / scale;
     const dx = (x - drop.x) / sx, dy = (y - cy) / sy, d = Math.hypot(dx, dy), inDrop = (d - r) * least;
-    const qx = Math.abs(x - mx) - hx, qy = Math.abs(y - my) - hy, inBox = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 12;
+    const qx = Math.abs(x - mx) - hx, qy = Math.abs(y - my) - hy, inBox = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - corner;
     const inButton = Math.hypot(x - drop.x, y - drop.y) - drop.rim;
     const outside = clamp(1.5 + inBox * scale), soft = 44 * ease((y - bottom + 16) / 16); // 프리뷰는 아래로만 늘어난다
     const upper = soft ? clamp(.5 - smin(inBox, inDrop, soft) * scale) : 0;
@@ -156,12 +162,14 @@ async function dropTextures(plain, film, box) {
   };
   return { size: 96, plain: draw(a, 48, 48, 0, 0, 48, 48, 2), film: draw(b, 48, 48, 0, 0, 48, 48, 2), strip: draw(a, drop.width, 80.5, box.x, box.y - (box.y + box.height - 80), box.width, box.height, drop.scale) };
 }
-let seconds = 1;
+let seconds = 1, framed = true;
+const frameLine = 8; // 필름에서 사진 위아래로 남는 폭
 
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id, name }) => {
   return `<article><div class="phone" id="${id}">
+    <div class="film"></div>
     <div class="shot"><img class="on" alt=""><div class="lines"></div></div>
     <div class="pill" style="left:132.5px;top:656px">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span style="width:56px">${r}</span></button>`).join('')}</div>
     <button class="ring" style="${at(32, 730, 56)}" data-act="album" aria-label="찍은 사진 보기" disabled><span class="album"></span></button>
@@ -182,6 +190,8 @@ for (const app of apps) {
   const update = () => {
     const { x, y, width, height } = finderBox(ratio), { plain } = PHOTOS[photo];
     Object.assign(shot.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+    Object.assign(phone.querySelector('.film').style, { top: `${y - frameLine}px`, height: `${height + frameLine * 2}px` });
+    phone.classList.toggle('framed', framed); phone.style.setProperty('--hole', backdrop(plain.whole, .4));
     phone.style.setProperty('--top', backdrop(plain.upper, .16)); phone.style.setProperty('--bottom', backdrop(plain.whole, .04));
     phone.classList.toggle('grid', grid);
     phone.querySelectorAll('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
@@ -258,6 +268,7 @@ const picker = (id, names, get, set) => {
 };
 const times = [.5, 1, 2];
 picker('photos', PHOTOS.map((p) => p.name), () => photo, (i) => { photo = i; shows.forEach((show) => show()); });
+picker('frames', ['필름 테두리', '테두리 없음'], () => framed ? 0 : 1, (i) => { framed = i === 0; shows.forEach((show) => show()); });
 picker('times', times.map((t) => `처리 ${t}초`), () => times.indexOf(seconds), (i) => { seconds = times[i]; });
 const fit = () => document.documentElement.style.setProperty('--fit', Math.min(1, (document.documentElement.clientWidth - 48) / 393));
 addEventListener('resize', fit); fit();
