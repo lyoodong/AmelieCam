@@ -65,6 +65,7 @@ WSL에서는 Xcode 빌드와 실제 아이폰 동작을 확인할 수 없다. �
 
 ## 커밋과 푸시
 
+- 앱에 들어가는 파일을 바꿔 푸시하면 GitHub가 바로 빌드해 TestFlight에 올린다. 비공개 저장소라 맥 빌드 시간이 사용량에서 빠지므로, 여러 수정은 한 번에 모아 푸시한다.
 - 커밋 형식은 전역 지침을 따른다: `[feat] 제목` + Description / AS-IS / TO-BE. Co-Authored-By 같은 서명 줄은 넣지 않는다.
 - WSL git에는 작성자와 로그인 정보가 없다. 작성자는 지난 커밋의 값을 `-c user.name`, `-c user.email`로 넘기고, fetch와 push는 윈도우 git(`/mnt/c/Program Files/Git/cmd/git.exe`)을 쓴다.
 - 푸시 순서
