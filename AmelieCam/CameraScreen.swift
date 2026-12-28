@@ -7,27 +7,33 @@ struct CameraScreen: View {
     @State private var focusMark: CGPoint?
     @State private var focusID = 0
     @State private var showsAlbum = false
+    @State private var showsVersions = false
+    /// 셔터 링이 돌기 시작한 때. 돌지 않으면 nil.
+    @State private var ringStart: Date?
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @AppStorage("showsGrid") private var showsGrid = true
 
-    /// 화면 높이에서 프리뷰가 차지하는 최대 비율. 너무 크면 구도를 한눈에 보기 어렵다.
-    private static let viewfinderShare: CGFloat = 0.57
+    /// 프리뷰와 셔터 줄이 함께 쓰는 좌우 여백. 양 끝이 한 줄로 맞는다.
+    private static let sideMargin: CGFloat = 32
 
     var body: some View {
         GeometryReader { screen in
-            let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
             VStack(spacing: 0) {
-                versionPicker
-                    .padding(.bottom, 12)
                 viewfinder
-                    .frame(maxHeight: height * Self.viewfinderShare)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, Self.sideMargin)
                 ratioPicker
-                    .padding(.vertical, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 14)
                 shutterRow
             }
-            .padding(.top, 8)
             .padding(.bottom, 16)
+            .overlay(alignment: .bottomTrailing) {
+                versionButton
+                    .padding(.trailing, Self.sideMargin)
+                    // 버튼의 아래쪽을 안전 영역이 아니라 화면 끝에 맞춘다.
+                    .alignmentGuide(.bottom) { $0[.bottom] - screen.safeAreaInsets.bottom }
+            }
         }
         .background { BackdropView(backdrop: model.backdrop).ignoresSafeArea() }
         .task(id: scenePhase) {
@@ -48,12 +54,28 @@ struct CameraScreen: View {
         }
     }
 
-    /// 필름 버전. 프리뷰를 보면서 바로 비교할 수 있게 프리뷰 위에 둔다.
-    private var versionPicker: some View {
-        CapsulePicker(options: Array(Film.luts.indices), selection: model.shot.version, width: 52,
-                      title: { "V\($0 + 1)" }, label: { "필름 버전 \($0 + 1)" },
-                      select: { model.select(version: $0) })
-            .disabled(model.status != .ready)
+    /// 임시: 필름 버전을 고르는 버튼. 배치를 건드리지 않게 안전 영역 아래, 격자 버튼 밑에 둔다.
+    /// 가운데는 홈 막대가 있어 피한다.
+    private var versionButton: some View {
+        Button { showsVersions = true } label: {
+            Text("V\(model.shot.version + 1)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 44, height: 20)
+                .background(controlRim, in: Capsule())
+                .frame(width: 56, height: 34, alignment: .top)
+                .contentShape(Rectangle())
+        }
+        .disabled(model.status != .ready)
+        .accessibilityLabel("필름 버전 \(model.shot.version + 1)")
+        .confirmationDialog("필름 버전", isPresented: $showsVersions, titleVisibility: .visible) {
+            ForEach(Film.luts.indices, id: \.self) { version in
+                Button(version == model.shot.version ? "V\(version + 1) (사용 중)" : "V\(version + 1)") {
+                    model.select(version: version)
+                }
+            }
+            Button("취소", role: .cancel) {}
+        }
     }
 
     private var ratioPicker: some View {
@@ -87,7 +109,7 @@ struct CameraScreen: View {
                     .transition(.opacity)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .aspectRatio(model.shot.ratio.portraitAspect, contentMode: .fit)
             .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
             .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
@@ -135,7 +157,7 @@ struct CameraScreen: View {
                 gridToggle
             }
         }
-        .padding(.horizontal, 32)
+        .padding(.horizontal, Self.sideMargin)
     }
 
     /// 마지막 사진을 보여 주고, 누르면 찍은 사진 목록을 연다.
@@ -176,8 +198,22 @@ struct CameraScreen: View {
     }
 
     private var shutter: some View {
-        Button(action: model.shoot) {
-            RoundControl(size: 88, inset: 7) { Color.white }
+        Button {
+            if !reducesMotion { ringStart = .now }
+            model.shoot()
+        } label: {
+            RoundControl(size: 88, inset: ShutterRing.width) { Color.white }
+                .overlay {
+                    TimelineView(.animation(paused: ringStart == nil)) { context in
+                        if let ringStart {
+                            ShutterRing(time: context.date.timeIntervalSince(ringStart))
+                        }
+                    }
+                }
+        }
+        .task(id: ringStart) {
+            guard ringStart != nil, (try? await Task.sleep(for: .seconds(ShutterRing.duration))) != nil else { return }
+            ringStart = nil
         }
         .buttonStyle(ShutterStyle())
         .disabled(model.status != .ready || model.isBusy)
@@ -188,7 +224,7 @@ struct CameraScreen: View {
 /// 버튼 바탕색. 화면 아래쪽은 배경이 어두워 검은색 대신 옅은 흰색을 쓴다.
 private let controlRim = Color.white.opacity(0.12)
 
-/// 하나를 고르는 알약 모양 토글. 버전과 비율이 함께 쓴다.
+/// 하나를 고르는 알약 모양 토글.
 private struct CapsulePicker<Option: Hashable>: View {
     let options: [Option]
     let selection: Option
@@ -238,6 +274,42 @@ private struct ShutterStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// 촬영하면 셔터 둘레를 한 바퀴 도는 상징색 띠.
+/// 머리가 먼저 한 바퀴를 돌고, 꼬리가 뒤따라와 사라진다.
+private struct ShutterRing: View {
+    static let width: CGFloat = 7
+    static let duration = turn + tailDelay
+    private static let turn = 0.6
+    private static let tailDelay = 0.35
+    /// 띠의 둥근 끝이 반대쪽 색으로 칠해지지 않게 두는 여유. 한 바퀴가 1이다.
+    private static let cap = 0.016
+
+    /// 셔터를 누른 뒤 지난 시간(초).
+    let time: Double
+
+    var body: some View {
+        let head = Self.eased(time / Self.turn)
+        let tail = Self.eased((time - Self.tailDelay) / Self.turn)
+        let arc = head - tail
+        let colors = Gradient(stops: [
+            Gradient.Stop(color: Film.accents.tail, location: Self.cap),
+            Gradient.Stop(color: Film.accents.head, location: min(1, Self.cap + arc)),
+        ])
+        Circle()
+            .inset(by: Self.width / 2)
+            .trim(from: 0, to: arc)
+            .stroke(AngularGradient(gradient: colors, center: .center, angle: .degrees(-360 * Self.cap)),
+                    style: StrokeStyle(lineWidth: Self.width, lineCap: .round))
+            .rotationEffect(.degrees(360 * tail - 90)) // 12시에서 출발
+            .opacity(min(1, arc / 0.056)) // 짧을 때 점으로 튀지 않게
+    }
+
+    private static func eased(_ value: Double) -> Double {
+        let x = min(1, max(0, value))
+        return x * x * (3 - 2 * x)
     }
 }
 

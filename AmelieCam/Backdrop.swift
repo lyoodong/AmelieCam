@@ -8,7 +8,7 @@ struct BackdropColors: Equatable {
     static let initial = BackdropColors(top: SIMD3(0.12, 0.12, 0.14), bottom: SIMD3(0.03, 0.03, 0.04))
 
     /// 위쪽 절반의 색으로 화면 위를, 전체의 색으로 화면 아래를 칠한다.
-    /// 흰 글씨가 늘 읽히도록 밝기는 장면과 관계없이 고정한다.
+    /// 프리뷰를 보는 데 끼어들지 않도록 밝기는 장면과 관계없이 어둡게 고정한다.
     init(sampling pixels: Pixels) {
         let columns = 24, rows = 32
         var upper = SIMD4<Double>.zero, whole = SIMD4<Double>.zero
@@ -28,8 +28,8 @@ struct BackdropColors: Equatable {
                 }
             }
         }
-        top = Self.darkened(upper, brightness: 0.32)
-        bottom = Self.darkened(whole, brightness: 0.07)
+        top = Self.darkened(upper, brightness: 0.16)
+        bottom = Self.darkened(whole, brightness: 0.04)
     }
 
     private init(top: SIMD3<Double>, bottom: SIMD3<Double>) {
@@ -39,15 +39,12 @@ struct BackdropColors: Equatable {
 
     private static func darkened(_ sum: SIMD4<Double>, brightness: Double) -> SIMD3<Double> {
         let mean = SIMD3<Double>(sum.x, sum.y, sum.z) / sum.w
-        let gray = SIMD3<Double>(repeating: mean.sum() / 3)
-        let boosted: SIMD3<Double> = gray + (mean - gray) * 1.4
-        let vivid = boosted.clamped(lowerBound: .zero, upperBound: .one)
-        let scale: Double = brightness / max(vivid.max(), 0.01)
-        return vivid * scale
+        let scale: Double = brightness / max(mean.max(), 0.01)
+        return mean * scale
     }
 
     func isClose(to other: BackdropColors) -> Bool {
-        let limit = 0.008
+        let limit = 0.004
         let topChange: SIMD3<Double> = top - other.top, bottomChange: SIMD3<Double> = bottom - other.bottom
         return max(topChange.max(), -topChange.min(), bottomChange.max(), -bottomChange.min()) < limit
     }

@@ -79,9 +79,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 <script>
 // 치수는 CameraScreen.swift와 같은 식으로 393×852pt(아이폰 15) 기준으로 계산한다.
 const W = 393, H = 852, SAFE = { top: 59, bottom: 34 };
-const top0 = SAFE.top + 8, areaTop = top0 + 44 + 12, shutterTop = H - SAFE.bottom - 16 - 88, ratioTop = shutterTop - 16 - 44, areaBottom = ratioTop - 16;
+const SIDE = 32, areaTop = SAFE.top, shutterTop = H - SAFE.bottom - 16 - 88, ratioTop = shutterTop - 14 - 44, areaBottom = ratioTop - 12;
 const finder = (ratio) => {
-  const aspect = ratio === '4:3' ? 3 / 4 : 9 / 16, height = Math.min((W - 40) / aspect, areaBottom - areaTop, H * 0.57), width = height * aspect;
+  const aspect = ratio === '4:3' ? 3 / 4 : 9 / 16, height = Math.min((W - SIDE * 2) / aspect, areaBottom - areaTop), width = height * aspect;
   return { x: (W - width) / 2, y: areaTop + (areaBottom - areaTop - height) / 2, width, height };
 };
 const box = (r) => `left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.height}px`;
@@ -91,12 +91,13 @@ const phone = (content) => `<div class="phone">${content}<div class="home"></div
 
 function camera({ ratio = '4:3', grid = true, caption = '실시간 프리뷰', busy = false, ready = true, inside = '', over = '' } = {}) {
   const f = finder(ratio), off = ready ? '' : ' off', lines = [1, 2].map((n) => `<i style="left:${n * 100 / 3}%;top:0;width:1px;height:100%"></i><i style="top:${n * 100 / 3}%;left:0;height:1px;width:100%"></i>`).join('');
-  return phone(`<div class="${off}">${pill(['V1', 'V2', 'V3', 'V4'], 3, 52, `top:${top0}px`)}${pill(['4:3', '16:9'], ratio === '4:3' ? 0 : 1, 64, `top:${ratioTop}px`)}</div>
-    ${ready ? `<div class="photo${busy ? ' dim' : ''}" style="${box(f)};border-radius:16px">${grid ? `<div class="grid">${lines}</div>` : ''}${caption ? `<div class="cap">${caption}</div>` : ''}</div>` : `<div class="abs" style="${box(f)};border-radius:16px;border:1.5px solid var(--line);background:var(--soft)"></div>`}
+  return phone(`<div class="${off}">${pill(['4:3', '16:9'], ratio === '4:3' ? 0 : 1, 64, `top:${ratioTop}px`)}</div>
+    ${ready ? `<div class="photo${busy ? ' dim' : ''}" style="${box(f)};border-radius:12px">${grid ? `<div class="grid">${lines}</div>` : ''}${caption ? `<div class="cap">${caption}</div>` : ''}</div>` : `<div class="abs" style="${box(f)};border-radius:12px;border:1.5px solid var(--line);background:var(--soft)"></div>`}
     <div class="abs" style="${box(f)}">${inside}</div>
     <div class="round${off}" style="left:32px;top:${shutterTop + 16}px;width:56px;height:56px"><i>사진</i></div>
     <div class="round shutter${busy || !ready ? ' off' : ''}" style="left:${W / 2 - 44}px;top:${shutterTop}px;width:88px;height:88px"><i></i></div>
-    <div class="round${off}" style="right:32px;top:${shutterTop + 16}px;width:56px;height:56px"><i style="${grid ? '' : 'background:none;border:0'}">${gridIcon}</i></div>${over}`);
+    <div class="round${off}" style="right:32px;top:${shutterTop + 16}px;width:56px;height:56px"><i style="${grid ? '' : 'background:none;border:0'}">${gridIcon}</i></div>
+    <div class="abs${off}" style="right:${SIDE + 6}px;top:${H - SAFE.bottom}px;width:44px;height:20px;border:1.5px solid var(--line);border-radius:10px;font-size:11px;line-height:17px;text-align:center;font-weight:600">V4</div>${over}`);
 }
 const cell = (W - 4) / 3;
 const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
@@ -104,13 +105,13 @@ const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">�
   : '<div class="msg" style="color:#6a6a6a">찍은 사진이 없습니다.</div>'));
 const pager = (over = '') => phone(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div><div class="photo" style="left:0;top:${103 + (H - 103 - SAFE.bottom - W * 4 / 3) / 2}px;width:${W}px;height:${W * 4 / 3}px"><div class="cap">찍은 사진\n← 좌우로 넘기기 →</div></div>${over}`);
 
-const f43 = finder('4:3'), pins = [[top0 + 22, W / 2 + 128], [f43.y + 40, f43.x + 40], [ratioTop + 22, W / 2 + 88], [shutterTop + 44, W / 2 + 62], [shutterTop + 8, 32 + 56], [shutterTop + 8, W - 32 - 56]];
-const spec = [['버전 토글', '필름 버전을 바로 바꾼다. 마지막 선택을 기억한다. 칸마다 52×44'], ['프리뷰', `높이는 화면의 57%까지, 좌우 여백 20, 모서리 16. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}`], ['비율 토글', '4:3과 16:9. 칸마다 64×44'], ['셔터', '지름 88. 저장하는 동안 누를 수 없다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다']];
+const f43 = finder('4:3'), pins = [[f43.y + 40, f43.x + 40], [ratioTop + 22, W / 2 + 88], [shutterTop + 44, W / 2 + 62], [shutterTop + 8, 32 + 56], [shutterTop + 8, W - 32 - 56], [H - SAFE.bottom + 10, W - SIDE - 72]];
+const spec = [['프리뷰', `좌우 여백 ${SIDE}로 아래 버튼과 양 끝을 맞춘다. 모서리 12. 두 비율의 폭이 같다. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}`], ['비율 토글', '4:3과 16:9. 칸마다 64×44'], ['셔터', '지름 88. 누르면 살짝 작아지고 상징색 띠가 둘레를 약 1초 동안 한 바퀴 돈다. 저장하는 동안 누를 수 없다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '안전 영역 아래. 누르면 필름 버전을 고르는 창이 뜬다. 선택을 기억한다']];
 const apps = [['BDNM T&amp;O', '청록·주황', 2], ['BDNM G&amp;R', '초록·빨강', 4], ['BDNM P&amp;Y', '보라·노랑', 2]];
 
 // 화면: [번호와 이름, 열, 행, 내용]
 const X = (col) => col * 693, Y = (row) => row * 1140;
-const rows = ['촬영 화면의 다른 상태', '기본 흐름', '찍은 사진'];
+const rows = ['촬영 화면의 다른 상태', '기본 흐름', '버전 고르기와 찍은 사진'];
 const frames = {
   denied: ['권한 없음', 0, 0, camera({ ready: false, inside: '<div class="msg">카메라 권한이 필요합니다.<br><span class="solid">설정 열기</span></div>' })],
   wide: ['촬영 16:9, 격자 끔', 1, 0, camera({ ratio: '16:9', grid: false })],
@@ -119,6 +120,7 @@ const frames = {
   main: ['촬영 4:3', 1, 1, camera()],
   saving: ['촬영 후 저장 중', 2, 1, camera({ busy: true, caption: '', inside: '<div class="msg" style="font-size:15px">저장하는 동안 프리뷰가 흐려지고<br>셔터를 누를 수 없다</div>' })],
   failed: ['저장 실패', 3, 1, camera({ over: '<div class="shade"></div><div class="alert"><p><b>알림</b>사진을 저장하지 못했습니다.<br>저장 공간을 확인해 주세요.</p><div><span>확인</span></div></div>' })],
+  versions: ['버전 고르기 (임시)', 0, 2, camera({ over: '<div class="shade"></div><div class="sheet"><div><p>필름 버전</p>' + ['V1', 'V2', 'V3', 'V4 (사용 중)'].map((name) => `<strong style="border-top:1px solid var(--fill)">${name}</strong>`).join('') + '</div><div>취소</div></div>' })],
   album: ['찍은 사진 목록', 1, 2, album(11)],
   pager: ['크게 보기', 2, 2, pager()],
   remove: ['삭제 확인', 3, 2, pager('<div class="shade"></div><div class="sheet"><div><p>이 앱의 목록에서만 지워지고, 사진 앱에 저장된 사진은 그대로 남습니다.</p><strong>목록에서 삭제</strong></div><div>취소</div></div>')],
@@ -128,6 +130,7 @@ const frames = {
 // 연결: [출발, 도착, 설명, 양방향, 경로와 설명 위치]
 const flows = [
   ['first', 'main', '허용'], ['first', 'denied', '허용 안 함'], ['main', 'wide', '비율 토글', true], ['main', 'focus', '프리뷰 탭', false, 0.2],
+  ['versions', 'main', '버전 버튼 / 선택', true],
   ['main', 'saving', '셔터\n저장이 끝나면 복귀', true], ['saving', 'failed', '저장 실패'], ['main', 'album', '찍은 사진 / 닫기', true],
   ['album', 'pager', '사진 탭 / 뒤로', true], ['pager', 'remove', '삭제 / 취소\n지우면 다음 사진', true], ['remove', 'empty', '마지막 사진을\n지우면'],
 ];
