@@ -25,8 +25,8 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .phone[hidden] { display: none; }
 .phone > * { position: absolute; }
 .island { left: 11px; top: 133.5px; width: 37px; height: 126px; border-radius: 19px; background: #000; }
-/* 프레임. 저장하는 사진에 그대로 들어간다. 프레임 바깥은 장면 색 배경이다. */
-.frame { background: #000; transition: left .25s, top .25s, width .25s, height .25s; } .frame canvas { display: block; width: 100%; height: 100%; }
+/* 검은 프레임. 저장하는 사진에 그대로 들어간다. 프레임 바깥은 장면 색 배경이다. */
+.frame { background: #000; transition: left .25s, top .25s, width .25s, height .25s; }
 /* 사진 위아래 끝은 프레임으로 부드럽게 사라진다. */
 .shot::after { content: ""; position: absolute; inset: 0; pointer-events: none; --soft: #000, #000000d6 25%, #00000080 50%, #00000029 75%, #0000; background: linear-gradient(var(--soft)) 0 0 / 100% var(--softness) no-repeat, linear-gradient(to top, var(--soft)) 0 100% / 100% var(--softness) no-repeat; }
 .shot { overflow: hidden; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
@@ -62,8 +62,7 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 </style>
 </head>
 <body>
-<div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준입니다. 프레임의 줄 굵기는 앱 아이콘의 바코드에서, 색은 비추는 장면에서 가져옵니다. 촬영하면 그 무늬까지 함께 저장되고, 오른쪽 아래 버튼에서 결과를 볼 수 있습니다.</p>
-<div class="picker" id="frames" role="group" aria-label="프레임"></div>
+<div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준입니다. 촬영하면 검은 프레임까지 함께 저장되고, 오른쪽 아래 버튼에서 결과를 볼 수 있습니다.</p>
 <div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
 <main></main>
 <script>
@@ -73,16 +72,15 @@ const PHOTOS = [{"name": "밤거리", "plain": {"src": "data:image/jpeg;base64,/
 <!-- 다른 시험 사진. 남의 사진이라 저장소에는 없고(gitignore), 파일이 없으면 위의 한 장만 나온다. -->
 <script src="MockupFrame.photos.js"></script>
 <script>
-// bars: 앱 아이콘에서 잰 바코드 줄의 굵기
 const apps = [
-  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435', bars: '1121122121113122132211' },
-  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539', bars: '1121212112111322131311' },
-  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c', bars: '1141322341113113112211' },
+  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435' },
+  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539' },
+  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c' },
 ];
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
 
-// 프레임. 위아래 여백 32를 그대로 띠로 쓴다. 좌우 선과 부드러운 끝은 참고 사진을 재서 정했고, 사진 폭에 대한 비율이다.
+// 검은 프레임. 위아래 여백 32를 그대로 띠로 쓴다. 좌우 선과 부드러운 끝은 참고 사진을 재서 정했고, 사진 폭에 대한 비율이다.
 const frame = { bar: 32, side: .0025, soft: .012 };
 // 프리뷰의 자리(pt)
 const finder = (ratio) => { const height = 393 - frame.bar * 2, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: frame.bar, width, height }; };
@@ -97,48 +95,11 @@ const load = async (src) => { const image = new Image(); image.src = src; await 
 
 // 사진을 프리뷰 비율로 자르는 자리: [x, y, 폭, 높이]
 const cover = (image, box) => { const zoom = Math.max(box.width / image.width, box.height / image.height), w = box.width / zoom, h = box.height / zoom; return [(image.width - w) / 2, (image.height - h) / 2, w, h]; };
-// 장면 바코드. 검은 띠 자리를 세로줄로 채운다. 굵기는 앱 아이콘의 바코드와 같은 순서이고, 색은 그 자리의 장면에서 뽑는다.
-// 위 띠는 장면의 위쪽 절반, 아래 띠는 아래쪽 절반에서 가장 선명한 색을 쓴다.
-const barcode = { gap: .5, columns: 240, rows: 24 }; // gap은 가장 가는 줄을 1로 본 틈
-// 줄의 밝기와 채도. 촬영 화면은 필터 없는 진한 색이라 프리뷰를 방해하지 않게 낮추고, 저장하는 사진은 필터로 가라앉은 색을 살린다.
-const live = { light: .46, vivid: .9 }, saved = { light: .74, vivid: 1.35 };
-function stripes(app, box) {
-  const widths = [...app.bars].map(Number), list = [];
-  for (let i = 0; i < Math.round(box.width / box.height * 1.5); i++) list.push(...(i % 2 ? [...widths].reverse() : widths)); // 비율이 달라도 줄 굵기는 비슷하다
-  const total = list.reduce((sum, width) => sum + width + barcode.gap, -barcode.gap); let x = 0;
-  return list.map((width) => { const stripe = [x / total, width / total]; x += width + barcode.gap; return stripe; });
-}
-function sceneColors(image, box, list, { light, vivid }) {
-  const { columns, rows } = barcode, canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true });
-  canvas.width = columns; canvas.height = rows * 2; g.imageSmoothingQuality = 'high'; g.drawImage(image, ...cover(image, box), 0, 0, columns, rows * 2);
-  return [0, rows].map((top) => {
-    const { data } = g.getImageData(0, top, columns, rows);
-    return list.map(([x, width]) => {
-      const sum = [0, 0, 0]; let all = 0;
-      for (let c = Math.floor(x * columns); c < Math.min(columns, Math.max(Math.floor(x * columns) + 1, Math.ceil((x + width) * columns))); c++) for (let r = 0; r < rows; r++) {
-        const i = (r * columns + c) * 4, color = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255], weight = .004 + (Math.max(...color) - Math.min(...color)) ** 3;
-        color.forEach((v, k) => { sum[k] += v * weight; }); all += weight;
-      }
-      const mean = sum.map((v) => v / all), gray = mean[0] * .2126 + mean[1] * .7152 + mean[2] * .0722;
-      return mean.map((v) => clamp(mix(gray, v, vivid)) * light);
-    });
-  });
-}
-// 왼쪽 위가 프레임의 모서리이고 단위가 pt인 g에 두 띠를 그린다.
-function drawStripes(g, box, list, colors) {
-  const all = outer(box), side = box.x - all.x;
-  colors.forEach((row, bottom) => row.forEach((color, i) => {
-    g.fillStyle = `rgb(${color.map((v) => (v * 255).toFixed(1)).join(' ')})`;
-    g.fillRect(side + list[i][0] * box.width, bottom ? all.height - frame.bar : 0, list[i][1] * box.width, frame.bar);
-  }));
-}
-
-// 저장하는 사진. 화면과 같은 프레임을 두른다. 줄의 색은 필터를 입힌 사진에서 다시 뽑는다.
-async function framedPhoto(src, ratio, app, striped = true) {
+// 저장하는 사진. 화면과 같은 검은 프레임을 두른다.
+async function framedPhoto(src, ratio) {
   const image = await load(src), box = finder(ratio), all = outer(box), k = 720 / box.height, canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   canvas.width = Math.round(all.width * k); canvas.height = Math.round(all.height * k); g.fillRect(0, 0, canvas.width, canvas.height);
-  g.scale(k, k); if (striped) { const list = stripes(app, box); drawStripes(g, box, list, sceneColors(image, box, list, saved)); }
-  g.translate(box.x - all.x, box.y - all.y); g.drawImage(image, ...cover(image, box), 0, 0, box.width, box.height);
+  g.scale(k, k); g.translate(box.x - all.x, box.y - all.y); g.drawImage(image, ...cover(image, box), 0, 0, box.width, box.height);
   const soft = box.width * frame.soft;
   for (const [from, to] of [[0, soft], [box.height, box.height - soft]]) {
     const gradient = g.createLinearGradient(0, from, 0, to); for (let i = 0; i <= 8; i++) gradient.addColorStop(i / 8, `rgb(0 0 0 / ${1 - ease(i / 8)})`);
@@ -163,11 +124,11 @@ function drawRing(canvas, app, time) {
   g.beginPath(); g.arc(c, c, c - ring.width / 2, tail, tail + arc); g.stroke();
 }
 
-let app = 0, photo = 0, seconds = 1, striped = true;
+let app = 0, photo = 0, seconds = 1;
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="phone" id="${id}">
-  <div class="frame"><canvas></canvas></div><div class="island"></div>
+  <div class="frame"></div><div class="island"></div>
   <div class="shot"><img alt=""><div class="lines"></div></div>
   <div class="pill">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span>${r}</span></button>`).join('')}</div>
   <button class="ring" style="${at(730, 32, 56)}" data-act="grid" aria-label="격자"><span>${gridIcon}</span></button>
@@ -181,28 +142,13 @@ document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="pho
 const updates = apps.map((app) => {
   const phone = document.getElementById(app.id), find = (selector) => phone.querySelector(selector), all = (selector) => [...phone.querySelectorAll(selector)];
   const shot = find('.shot'), album = find('.album'), result = find('.result'), versionButton = find('.version');
-  let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, spin = 0, working = 0, stop = 0, painted = null, fade = 0, wanted = '';
-  // 프리뷰의 띠. 장면이 바뀌면 줄의 색이 천천히 따라간다.
-  const paint = async () => {
-    const name = [photo, ratio, striped].join(), box = finder(ratio), all = outer(box), canvas = find('.frame canvas'), g = canvas.getContext('2d'), scale = 3;
-    if (wanted === name) return;
-    wanted = name; const image = await load(PHOTOS[photo].plain.src); if (wanted !== name) return;
-    cancelAnimationFrame(fade);
-    const list = stripes(app, box), target = sceneColors(image, box, list, live), from = painted?.ratio === ratio && !matchMedia('(prefers-reduced-motion: reduce)').matches ? painted.colors : null, start = performance.now();
-    const step = (now) => {
-      const t = from ? ease((now - start) / 900) : 1, colors = target.map((row, b) => row.map((color, i) => color.map((v, k) => from ? mix(from[b][i][k], v, t) : v)));
-      canvas.width = Math.round(all.width * scale); canvas.height = Math.round(all.height * scale); g.scale(scale, scale);
-      if (striped) drawStripes(g, box, list, colors);
-      painted = { ratio, colors }; if (t < 1) fade = requestAnimationFrame(step);
-    };
-    step(start);
-  };
+  let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, spin = 0, working = 0, stop = 0;
   const update = () => {
     const box = finder(ratio), { plain } = PHOTOS[photo];
     place(shot, box); place(find('.frame'), outer(box)); shot.style.setProperty('--softness', `${box.width * frame.soft}px`);
     const edges = outer(box); Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${edges.x}px`, right: `${edges.x + edges.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
     if (shot.firstChild.src !== plain.src) shot.firstChild.src = plain.src;
-    phone.classList.toggle('grid', grid); paint();
+    phone.classList.toggle('grid', grid);
     all('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
     all('[data-v]').forEach((b) => { b.textContent = `V${+b.dataset.v + 1}${+b.dataset.v === version ? ' (사용 중)' : ''}`; });
     versionButton.firstChild.textContent = `V${version + 1}`; versionButton.setAttribute('aria-label', `필름 버전 ${version + 1}`);
@@ -218,7 +164,7 @@ const updates = apps.map((app) => {
     spin = done ? 0 : requestAnimationFrame(tick);
   };
   const develop = async (picture) => {
-    const [saved] = await Promise.all([framedPhoto(picture.graded, picture.ratio, app, picture.striped), new Promise((next) => setTimeout(next, seconds * 1000))]);
+    const [saved] = await Promise.all([framedPhoto(picture.graded, picture.ratio), new Promise((next) => setTimeout(next, seconds * 1000))]);
     finish({ ...picture, saved });
     const now = performance.now();
     if (!--working) stop = started + Math.ceil((now - started) / ringLength) * ringLength;
@@ -249,7 +195,7 @@ const updates = apps.map((app) => {
     if (act === 'album') { shot.querySelector('.focus')?.remove(); result.classList.remove('one'); phone.classList.add('reviewing'); }
     if (act === 'versions') phone.classList.add('choosing');
     if (act === 'shoot' && !phone.classList.contains('busy')) {
-      const picture = { graded: PHOTOS[photo][app.id][version], ratio, striped };
+      const picture = { graded: PHOTOS[photo][app.id][version], ratio };
       phone.classList.add('busy'); setTimeout(() => { phone.classList.remove('busy'); develop(picture); }, 350);
       working += 1; if (!spin) { started = performance.now(); spin = requestAnimationFrame(tick); } // 도는 동안 또 찍으면 이어서 돈다
     }
@@ -266,7 +212,6 @@ const picker = (id, names, get, set) => {
 };
 const refresh = () => { apps.forEach(({ id }, i) => { document.getElementById(id).hidden = i !== app; }); updates.forEach((update) => update()); };
 const times = [.5, 1, 2];
-picker('frames', ['장면 바코드', '지금 앱 (검은 띠)'], () => (striped ? 0 : 1), (i) => { striped = !i; });
 picker('apps', apps.map((a) => a.name), () => app, (i) => { app = i; });
 picker('photos', PHOTOS.map((p) => p.name), () => photo, (i) => { photo = i; });
 picker('times', times.map((t) => `처리 ${t}초`), () => times.indexOf(seconds), (i) => { seconds = times[i]; });
