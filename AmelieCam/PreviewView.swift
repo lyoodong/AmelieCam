@@ -23,6 +23,8 @@ final class PreviewRatio: @unchecked Sendable {
 
 final class PreviewView: UIView {
     private var current: FilmGradeProcessor.Preview?
+    /// 지금 보이는 화면.
+    var image: CGImage? { current?.image }
 
     init() {
         super.init(frame: .zero)

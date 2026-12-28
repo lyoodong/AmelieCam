@@ -36,4 +36,16 @@ int32_t fg_pass_count(void);
 int32_t fg_pass_rows(const fg_job *job, int32_t pass);
 void fg_run(const fg_job *job, int32_t pass, int32_t first, int32_t last);
 
+// ---- 검은 프레임 ----
+// 저장하는 사진에 두르고 촬영 화면에도 같은 비율로 그린다. 긴 변을 따라 띠를, 짧은 변에는 얇은 선을 두고,
+// 띠에 닿은 사진 끝은 검은색으로 부드럽게 사라진다.
+#define FG_FRAME_BAR 0.0973  // 띠의 두께 ÷ 사진의 짧은 변. 393pt 화면에서 32pt
+#define FG_FRAME_LINE 0.0025 // 선의 두께 ÷ 사진의 긴 변
+#define FG_FRAME_SOFT 0.012  // 사진 끝이 사라지는 폭 ÷ 사진의 긴 변
+
+// 프레임을 두른 크기(full)와 그 안에서 사진이 놓이는 자리. 좌상단 원점.
+fg_rect fg_frame_place(int32_t width, int32_t height, int32_t *full_width, int32_t *full_height);
+// photo: width×height RGBA8, framed: 프레임을 두른 크기의 RGBA8. 줄 사이 여백 없음.
+void fg_frame_draw(const uint8_t *photo, int32_t width, int32_t height, uint8_t *framed);
+
 #endif

@@ -46,13 +46,13 @@ final class FilmGradeProcessor: @unchecked Sendable {
                        backdrop: samplesBackdrop ? BackdropColors(sampling: shown) : nil)
     }
 
-    /// 룩을 적용하고 크롭해 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
+    /// 룩을 적용하고 크롭한 뒤 검은 프레임을 둘러 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
     func encodePhoto(_ photoData: Data, metadata: [String: Any], shot: ShotSettings) -> Data? {
         guard let input = CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         let source = pixels(from: input, scale: 1)
         let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
-        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED)?
-            .makeImage(colorSpace: colorSpace) else {
+        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED),
+              let framed = FilmEngine.framed(graded).makeImage(colorSpace: colorSpace) else {
             return nil
         }
 
@@ -65,7 +65,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil
 
-        let result = CIImage(cgImage: graded).settingProperties(properties)
+        let result = CIImage(cgImage: framed).settingProperties(properties)
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         return context.heifRepresentation(of: result, format: .RGBA8, colorSpace: colorSpace, options: [quality: 0.92])
             ?? context.jpegRepresentation(of: result, colorSpace: colorSpace, options: [quality: 0.92])

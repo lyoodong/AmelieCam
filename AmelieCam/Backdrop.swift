@@ -2,16 +2,16 @@ import SwiftUI
 
 /// 프리뷰에서 뽑은 배경색. 값은 Display P3(0~1)이다.
 struct BackdropColors: Equatable {
-    var top: SIMD3<Double>
-    var bottom: SIMD3<Double>
+    var near: SIMD3<Double>
+    var far: SIMD3<Double>
 
-    static let initial = BackdropColors(top: SIMD3(0.12, 0.12, 0.14), bottom: SIMD3(0.03, 0.03, 0.04))
+    static let initial = BackdropColors(near: SIMD3(0.12, 0.12, 0.14), far: SIMD3(0.03, 0.03, 0.04))
 
-    /// 위쪽 절반의 색으로 화면 위를, 전체의 색으로 화면 아래를 칠한다.
+    /// 왼쪽 절반의 색으로 화면 왼쪽을, 전체의 색으로 화면 오른쪽을 칠한다.
     /// 프리뷰를 보는 데 끼어들지 않도록 밝기는 장면과 관계없이 어둡게 고정한다.
     init(sampling pixels: Pixels) {
-        let columns = 24, rows = 32
-        var upper = SIMD4<Double>.zero, whole = SIMD4<Double>.zero
+        let columns = 32, rows = 24
+        var half = SIMD4<Double>.zero, whole = SIMD4<Double>.zero
         pixels.data.withUnsafeBytes { raw in
             for row in 0..<rows {
                 for column in 0..<columns {
@@ -24,17 +24,17 @@ struct BackdropColors: Equatable {
                     let weight: Double = 0.05 + color.max() - color.min()
                     let sample = SIMD4<Double>(color * weight, weight)
                     whole += sample
-                    if row < rows / 2 { upper += sample }
+                    if column < columns / 2 { half += sample }
                 }
             }
         }
-        top = Self.darkened(upper, brightness: 0.16)
-        bottom = Self.darkened(whole, brightness: 0.04)
+        near = Self.darkened(half, brightness: 0.16)
+        far = Self.darkened(whole, brightness: 0.04)
     }
 
-    private init(top: SIMD3<Double>, bottom: SIMD3<Double>) {
-        self.top = top
-        self.bottom = bottom
+    private init(near: SIMD3<Double>, far: SIMD3<Double>) {
+        self.near = near
+        self.far = far
     }
 
     private static func darkened(_ sum: SIMD4<Double>, brightness: Double) -> SIMD3<Double> {
@@ -45,8 +45,8 @@ struct BackdropColors: Equatable {
 
     func isClose(to other: BackdropColors) -> Bool {
         let limit = 0.004
-        let topChange: SIMD3<Double> = top - other.top, bottomChange: SIMD3<Double> = bottom - other.bottom
-        return max(topChange.max(), -topChange.min(), bottomChange.max(), -bottomChange.min()) < limit
+        let nearChange: SIMD3<Double> = near - other.near, farChange: SIMD3<Double> = far - other.far
+        return max(nearChange.max(), -nearChange.min(), farChange.max(), -farChange.min()) < limit
     }
 }
 
@@ -69,11 +69,11 @@ struct BackdropView: View {
     var body: some View {
         // 단색 두 장을 겹쳐 색만 부드럽게 바꾼다.
         Rectangle()
-            .fill(color(backdrop.colors.bottom))
+            .fill(color(backdrop.colors.far))
             .overlay {
                 Rectangle()
-                    .fill(color(backdrop.colors.top))
-                    .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
+                    .fill(color(backdrop.colors.near))
+                    .mask(LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing))
             }
             .animation(.easeInOut(duration: 1.2), value: backdrop.colors)
     }

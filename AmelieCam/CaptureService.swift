@@ -56,12 +56,11 @@ final class CaptureService: NSObject, @unchecked Sendable {
         }
     }
 
-    /// `point`는 세로로 세운 프리뷰 이미지 기준 0~1 좌표(좌상단 원점).
+    /// `point`는 가로 프리뷰 이미지 기준 0~1 좌표(좌상단 원점). 센서 좌표와 같다.
     func focus(at point: CGPoint) {
         sessionQueue.async { [self] in
             guard let device = input?.device else { return }
-            // 센서 좌표는 가로 기준이라 축을 바꾼다.
-            setPointOfInterest(CGPoint(x: point.y, y: 1 - point.x), on: device, monitorChanges: true)
+            setPointOfInterest(point, on: device, monitorChanges: true)
         }
     }
 
@@ -91,8 +90,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
             ]
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
-            if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90
+            if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(0) {
+                connection.videoRotationAngle = 0 // 화면이 가로 고정이라 센서 방향 그대로 쓴다
             }
         }
         input = newInput

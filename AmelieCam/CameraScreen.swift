@@ -13,29 +13,31 @@ struct CameraScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @AppStorage("showsGrid") private var showsGrid = true
 
-    /// 프리뷰와 셔터 줄이 함께 쓰는 좌우 여백. 양 끝이 한 줄로 맞는다.
-    private static let sideMargin: CGFloat = 32
-
     var body: some View {
-        GeometryReader { screen in
-            VStack(spacing: 0) {
-                viewfinder
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, Self.sideMargin)
-                ratioPicker
-                    .padding(.top, 12)
-                    .padding(.bottom, 14)
-                shutterRow
+        GeometryReader { safe in
+            // 안쪽은 화면 전체를 쓰고, 바깥쪽에서는 안전 영역의 크기만 읽는다.
+            GeometryReader { screen in
+                let layout = CameraLayout(size: screen.size, leading: safe.safeAreaInsets.leading,
+                                          aspect: model.shot.ratio.aspect)
+                ZStack {
+                    Color.black
+                        .frame(width: layout.frame.width, height: layout.frame.height)
+                        .position(x: layout.frame.midX, y: layout.frame.midY)
+                        .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+                    viewfinder(layout)
+                    ratioPicker.position(layout.ratioPicker)
+                    gridToggle.position(layout.grid)
+                    shutter.position(layout.shutter)
+                    DropTarget(drops: model.drops, layout: layout) { albumButton }
+                        .position(layout.album)
+                    PhotoDropView(drops: model.drops, layout: layout)
+                    versionButton.position(layout.version)
+                }
             }
-            .padding(.bottom, 16)
-            .overlay(alignment: .bottomTrailing) {
-                versionButton
-                    .padding(.trailing, Self.sideMargin)
-                    // 버튼의 아래쪽을 안전 영역이 아니라 화면 끝에 맞춘다.
-                    .alignmentGuide(.bottom) { $0[.bottom] - screen.safeAreaInsets.bottom }
-            }
+            .ignoresSafeArea()
         }
         .background { BackdropView(backdrop: model.backdrop).ignoresSafeArea() }
+        .persistentSystemOverlays(.hidden) // 홈 막대가 프레임을 가리지 않게
         .task(id: scenePhase) {
             switch scenePhase {
             case .active: if !showsAlbum { await model.activate() }
@@ -54,8 +56,7 @@ struct CameraScreen: View {
         }
     }
 
-    /// 임시: 필름 버전을 고르는 버튼. 배치를 건드리지 않게 안전 영역 아래, 격자 버튼 밑에 둔다.
-    /// 가운데는 홈 막대가 있어 피한다.
+    /// 임시: 필름 버전을 고르는 버튼. 배치를 건드리지 않게 격자 버튼 옆 구석에 둔다.
     private var versionButton: some View {
         Button { showsVersions = true } label: {
             Text("V\(model.shot.version + 1)")
@@ -63,7 +64,7 @@ struct CameraScreen: View {
                 .foregroundStyle(.white.opacity(0.6))
                 .frame(width: 44, height: 20)
                 .background(controlRim, in: Capsule())
-                .frame(width: 56, height: 34, alignment: .top)
+                .frame(width: 56, height: 44)
                 .contentShape(Rectangle())
         }
         .disabled(model.status != .ready)
@@ -79,15 +80,14 @@ struct CameraScreen: View {
     }
 
     private var ratioPicker: some View {
-        CapsulePicker(options: FrameRatio.allCases, selection: model.shot.ratio, width: 64,
+        CapsulePicker(options: FrameRatio.allCases, selection: model.shot.ratio,
                       title: { $0.rawValue }, label: { "비율 \($0.rawValue)" },
                       select: { focusMark = nil; model.select($0) })
             .disabled(model.status != .ready)
     }
 
-    private var viewfinder: some View {
+    private func viewfinder(_ layout: CameraLayout) -> some View {
         PreviewContainer(view: model.preview)
-            .background(.white.opacity(0.06))
             .opacity(model.isBusy ? 0.35 : 1)
             .animation(.easeOut(duration: 0.12), value: model.isBusy)
             .overlay {
@@ -97,6 +97,7 @@ struct CameraScreen: View {
                         .allowsHitTesting(false)
                 }
             }
+            .overlay { EdgeFade(depth: layout.soft) }
             .overlay { statusOverlay }
             .overlay {
                 if let focusMark {
@@ -109,10 +110,8 @@ struct CameraScreen: View {
                     .transition(.opacity)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .aspectRatio(model.shot.ratio.portraitAspect, contentMode: .fit)
-            .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+            .frame(width: layout.photo.width, height: layout.photo.height)
+            .clipped()
             .contentShape(Rectangle())
             .onTapGesture { location in
                 guard model.focus(at: location) else { return }
@@ -123,6 +122,8 @@ struct CameraScreen: View {
                 guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
                 withAnimation(.easeOut(duration: 0.2)) { focusMark = nil }
             }
+            .position(x: layout.photo.midX, y: layout.photo.midY)
+            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
     }
 
     @ViewBuilder
@@ -148,18 +149,6 @@ struct CameraScreen: View {
         }
     }
 
-    private var shutterRow: some View {
-        ZStack {
-            shutter
-            HStack {
-                albumButton
-                Spacer()
-                gridToggle
-            }
-        }
-        .padding(.horizontal, Self.sideMargin)
-    }
-
     /// 마지막 사진을 보여 주고, 누르면 찍은 사진 목록을 연다.
     private var albumButton: some View {
         Button {
@@ -170,7 +159,7 @@ struct CameraScreen: View {
         } label: {
             RoundControl(size: 56) {
                 if let thumbnail = model.thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                    Image(uiImage: thumbnail).resizable().scaledToFill().scaleEffect(CameraLayout.unframed)
                 } else {
                     Color.white.opacity(0.18)
                 }
@@ -221,27 +210,26 @@ struct CameraScreen: View {
     }
 }
 
-/// 버튼 바탕색. 화면 아래쪽은 배경이 어두워 검은색 대신 옅은 흰색을 쓴다.
+/// 버튼 바탕색. 화면 오른쪽은 배경이 어두워 검은색 대신 옅은 흰색을 쓴다.
 private let controlRim = Color.white.opacity(0.12)
 
-/// 하나를 고르는 알약 모양 토글.
+/// 하나를 고르는 세로 알약 모양 토글.
 private struct CapsulePicker<Option: Hashable>: View {
     let options: [Option]
     let selection: Option
-    let width: CGFloat
     let title: (Option) -> String
     let label: (Option) -> String
     let select: (Option) -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
+        VStack(spacing: 0) {
             ForEach(options, id: \.self) { option in
                 let selected = option == selection
                 Button { select(option) } label: {
                     Text(title(option))
                         .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
-                        .frame(width: width, height: 44)
+                        .frame(width: 44, height: 64)
                         .background { Capsule().fill(.white.opacity(selected ? 0.18 : 0)).padding(4) }
                         .contentShape(Rectangle())
                 }
@@ -336,6 +324,25 @@ private struct FocusBox: View {
             .onAppear {
                 withAnimation(.easeOut(duration: 0.25)) { isSettled = true }
             }
+    }
+}
+
+/// 프리뷰의 위아래 끝이 검은 프레임으로 부드럽게 사라지게 한다. 저장하는 사진도 같다.
+private struct EdgeFade: View {
+    let depth: CGFloat
+
+    private static let stops = (0...8).map { step -> Gradient.Stop in
+        let t = Double(step) / 8
+        return Gradient.Stop(color: .black.opacity(1 - t * t * (3 - 2 * t)), location: CGFloat(t))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(stops: Self.stops, startPoint: .top, endPoint: .bottom).frame(height: depth)
+            Spacer(minLength: 0)
+            LinearGradient(stops: Self.stops, startPoint: .bottom, endPoint: .top).frame(height: depth)
+        }
+        .allowsHitTesting(false)
     }
 }
 

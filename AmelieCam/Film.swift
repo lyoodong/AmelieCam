@@ -27,6 +27,9 @@ struct ShotSettings {
     var ratio: FrameRatio = .fourThree
     /// `Film.luts`에서의 위치. 처음에는 최신 버전을 쓴다.
     var version = Film.luts.count - 1
+    /// 누르는 순간의 프리뷰와 아이콘을 돌린 각도. 처리하는 동안 보여 주는 물방울에 쓴다.
+    var still: CGImage?
+    var angle = 0.0
 }
 
 enum FrameRatio: String, CaseIterable, Identifiable {
@@ -36,6 +39,6 @@ enum FrameRatio: String, CaseIterable, Identifiable {
     var id: Self { self }
     var longSide: Int32 { self == .fourThree ? 4 : 16 }
     var shortSide: Int32 { self == .fourThree ? 3 : 9 }
-    /// 세로 화면에서의 가로÷세로.
-    var portraitAspect: CGFloat { CGFloat(shortSide) / CGFloat(longSide) }
+    /// 가로 화면에서의 가로÷세로.
+    var aspect: CGFloat { CGFloat(longSide) / CGFloat(shortSide) }
 }

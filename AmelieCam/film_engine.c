@@ -544,3 +544,51 @@ void fg_run(const fg_job *job, int32_t pass, int32_t first, int32_t last) {
     default: break;
     }
 }
+
+// ---- 검은 프레임 ----
+
+fg_rect fg_frame_place(int32_t width, int32_t height, int32_t *full_width, int32_t *full_height) {
+    int32_t portrait = height > width;
+    int32_t longer = portrait ? height : width, shorter = portrait ? width : height;
+    int32_t bar = (int32_t)(shorter * FG_FRAME_BAR + 0.5), line = (int32_t)(longer * FG_FRAME_LINE + 0.5);
+    fg_rect r = {portrait ? bar : line, portrait ? line : bar, width, height};
+    *full_width = width + r.x * 2;
+    *full_height = height + r.y * 2;
+    return r;
+}
+
+// 띠에서 distance만큼 떨어진 사진 픽셀에 남는 빛(0~1)
+static float frame_light(int32_t distance, float soft) {
+    float t = ((float)distance + 0.5f) / soft;
+    return t >= 1 ? 1 : t * t * (3 - 2 * t);
+}
+
+static void dim(uint8_t *pixel, float light) {
+    for (int32_t c = 0; c < 3; c++) pixel[c] = (uint8_t)((float)pixel[c] * light + 0.5f);
+}
+
+void fg_frame_draw(const uint8_t *photo, int32_t width, int32_t height, uint8_t *framed) {
+    int32_t full_width, full_height, portrait = height > width;
+    fg_rect place = fg_frame_place(width, height, &full_width, &full_height);
+    float soft = (float)((portrait ? height : width) * FG_FRAME_SOFT);
+    for (int32_t y = 0; y < full_height; y++) {
+        uint8_t *line = framed + (size_t)y * full_width * 4;
+        for (int32_t x = 0; x < full_width; x++) {
+            line[x * 4] = line[x * 4 + 1] = line[x * 4 + 2] = 0;
+            line[x * 4 + 3] = 255;
+        }
+        int32_t row = y - place.y;
+        if (row < 0 || row >= height) continue;
+        uint8_t *out = line + (size_t)place.x * 4;
+        memcpy(out, photo + (size_t)row * width * 4, (size_t)width * 4);
+        if (portrait) { // 띠가 양옆에 있다
+            for (int32_t x = 0; x < width / 2 && frame_light(x, soft) < 1; x++) {
+                dim(out + (size_t)x * 4, frame_light(x, soft));
+                dim(out + (size_t)(width - 1 - x) * 4, frame_light(x, soft));
+            }
+        } else {
+            float light = frame_light(row < height - 1 - row ? row : height - 1 - row, soft);
+            if (light < 1) for (int32_t x = 0; x < width; x++) dim(out + (size_t)x * 4, light);
+        }
+    }
+}

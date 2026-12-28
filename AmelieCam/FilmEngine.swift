@@ -13,10 +13,10 @@ struct Pixels {
         data = Data(count: width * height * 4)
     }
 
-    func makeImage(colorSpace: CGColorSpace) -> CGImage? {
+    func makeImage(colorSpace: CGColorSpace, alpha: CGImageAlphaInfo = .noneSkipLast) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }
@@ -37,6 +37,21 @@ final class FilmEngine: @unchecked Sendable {
 
     static func crop(width: Int, height: Int, ratio: FrameRatio) -> fg_rect {
         fg_crop_ratio(Int32(width), Int32(height), ratio.longSide, ratio.shortSide)
+    }
+
+    /// 검은 프레임을 두른 사진. 크기가 띠와 선만큼 커진다.
+    static func framed(_ photo: Pixels) -> Pixels {
+        let width = Int32(photo.width), height = Int32(photo.height)
+        var fullWidth: Int32 = 0, fullHeight: Int32 = 0
+        _ = fg_frame_place(width, height, &fullWidth, &fullHeight)
+        var result = Pixels(width: Int(fullWidth), height: Int(fullHeight))
+        photo.data.withUnsafeBytes { input in
+            result.data.withUnsafeMutableBytes { output in
+                fg_frame_draw(input.bindMemory(to: UInt8.self).baseAddress, width, height,
+                              output.bindMemory(to: UInt8.self).baseAddress)
+            }
+        }
+        return result
     }
 
     func render(_ source: Pixels, crop: fg_rect, seed: UInt32) -> Pixels? {

@@ -17,9 +17,11 @@ final class CameraModel: ObservableObject {
 
     /// 버전이 늘어나면 키가 바뀌어 새 버전부터 보여 준다.
     private static let versionKey = "versionOf\(Film.luts.count)"
+    private nonisolated static let thumbnailEdge = 320
 
     let preview: PreviewView
     let backdrop = Backdrop()
+    let drops = PhotoDrops()
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
     private let previewRatio: PreviewRatio
@@ -27,7 +29,7 @@ final class CameraModel: ObservableObject {
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var subjectObserver: NSObjectProtocol?
-    private var captureAngle: CGFloat = 90
+    private var captureAngle: CGFloat = 0
     private var isActive = false
 
     init() {
@@ -63,8 +65,14 @@ final class CameraModel: ObservableObject {
         let photoQueue = self.photoQueue
         service.onPhoto = { [weak self] result, shot in
             photoQueue.async {
+                let id = UUID()
+                if case .success = result, let still = shot.still, let images = DropImages(still: still) {
+                    DispatchQueue.main.async { self?.hang(id, images: images) }
+                }
                 let outcome = Self.develop(result, shot: shot, processor: processor)
-                DispatchQueue.main.async { self?.finish(outcome) }
+                let thumbnail = (try? outcome.get()).flatMap { PhotoStore.image(for: $0, longEdge: Self.thumbnailEdge) }
+                let film = thumbnail?.cgImage.flatMap { DropImages.film($0, turned: shot.angle) }
+                DispatchQueue.main.async { self?.finish(outcome, id: id, thumbnail: thumbnail, film: film) }
             }
         }
         refreshThumbnail()
@@ -95,7 +103,10 @@ final class CameraModel: ObservableObject {
     func shoot() {
         guard status == .ready, !isBusy else { return }
         isBusy = true
-        service.capture(shot, rotationAngle: captureAngle)
+        var taken = shot
+        taken.still = preview.image
+        taken.angle = iconAngle
+        service.capture(taken, rotationAngle: captureAngle)
     }
 
     func select(_ ratio: FrameRatio) {
@@ -148,16 +159,25 @@ final class CameraModel: ObservableObject {
 
     private func rotationChanged(_ angle: CGFloat) {
         captureAngle = angle
-        // 화면은 세로 고정이므로 아이콘만 중력 방향으로 돌린다. (270° → -180°)
-        iconAngle = Double(90 - angle)
+        // 화면은 가로 고정이므로 아이콘만 중력 방향으로 돌린다. (270° → 90°)
+        iconAngle = Double(angle > 180 ? 360 - angle : -angle)
     }
 
-    private func finish(_ outcome: Result<SavedPhoto, DevelopError>) {
+    private func hang(_ id: UUID, images: DropImages) {
+        if !UIAccessibility.isReduceMotionEnabled { drops.hang(id, images: images) }
+    }
+
+    /// 목록에는 바로 넣고, 버튼의 사진은 물방울이 닿을 때 바꾼다.
+    private func finish(_ outcome: Result<SavedPhoto, DevelopError>, id: UUID, thumbnail: UIImage?, film: Pixels?) {
         switch outcome {
         case .success(let photo):
             photos.insert(photo, at: 0)
-            refreshThumbnail()
+            drops.release(id, film: film) { [weak self] in
+                guard let self, self.photos.contains(photo) else { return } // 그사이 지웠을 수 있다
+                self.thumbnail = thumbnail
+            }
         case .failure(let error):
+            drops.cancel(id)
             message = error.rawValue
         }
     }
@@ -168,7 +188,7 @@ final class CameraModel: ObservableObject {
             return
         }
         Task {
-            let image = await Task.detached { PhotoStore.image(for: latest, longEdge: 240) }.value
+            let image = await Task.detached { PhotoStore.image(for: latest, longEdge: Self.thumbnailEdge) }.value
             if photos.first == latest { thumbnail = image }
         }
     }
