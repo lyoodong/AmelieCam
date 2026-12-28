@@ -256,7 +256,7 @@ def film_look(look):
     return apply
 
 
-def lighter(look, contrast, black, white, amount=0.5):
+def lighter(look, contrast, black, white, amount=0.75):
     """look의 대비는 그대로 두고 색만 amount만큼 남긴다."""
     def apply(*rgb):
         plain = [mix(black, white, mix(x, x * x * (3 - 2 * x), contrast)) for x in rgb]
@@ -274,7 +274,7 @@ def lighter_look(name):
 FUNCTIONS = {"Amelie": amelie, "Amelie2": amelie2, "Amelie3": amelie3, "Amelie4": amelie4,
              "Amelie5": amelie5,
              **{name: film_look(look) for name, look in LOOKS.items()},
-             # 색이 덜 들어간 버전: 바로 앞 버전의 색을 절반만 입힌다.
+             # 색이 덜 들어간 버전: 바로 앞 버전의 색을 75%만 입힌다.
              "Amelie6": lighter(amelie5, 0.55, 0.020, 0.975),
              "ChungkingExpress3": lighter_look("ChungkingExpress2"), "LaLaLand3": lighter_look("LaLaLand2")}
 
