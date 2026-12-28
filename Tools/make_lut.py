@@ -206,12 +206,12 @@ LOOKS = {
                (120, 50, 16, -0.08, -0.04), (185, 35, 14, 0.0, 0.0)],
         shadow=(0.004, -0.024, 0.062), mid=(0.030, -0.020, 0.014), light=(0.030, -0.004, -0.115)),
     # 보라와 노랑의 보색 대비: 보랏빛 섀도와 해 질 녘 하늘, 금색보다 맑은 노랑 하이라이트
-    # 보라의 세기는 라라랜드와 첫 라라랜드 2의 중간이다.
+    # 보라는 두 번 줄였다. 노랑보다 약하게 섀도에만 옅게 남긴다.
     "LaLaLand2": dict(
         contrast=0.36, black=0.024, white=0.985, saturation=1.10, warm=0.55, warm_hue=40,
-        bands=[(220, 62, 7, -0.52, 0.01), (180, 35, 15, -0.12, 0.0), (300, 50, -3, 0.12, 0.0),
+        bands=[(220, 62, -9, -0.56, 0.01), (180, 35, 8, -0.12, 0.0), (285, 50, 0, -0.34, 0.0),
                (52, 32, 2, 0.42, 0.05), (30, 26, 3, 0.10, 0.0), (120, 55, 13, -0.17, -0.05), (0, 30, -2, 0.05, 0.0)],
-        shadow=(-0.008, -0.047, 0.126), mid=(0.004, -0.025, 0.027), light=(0.027, 0.018, -0.175)),
+        shadow=(-0.004, -0.024, 0.063), mid=(0.002, -0.012, 0.010), light=(0.027, 0.018, -0.175)),
 }
 
 
@@ -256,9 +256,27 @@ def film_look(look):
     return apply
 
 
+def lighter(look, contrast, black, white, amount=0.5):
+    """look의 대비는 그대로 두고 색만 amount만큼 남긴다."""
+    def apply(*rgb):
+        plain = [mix(black, white, mix(x, x * x * (3 - 2 * x), contrast)) for x in rgb]
+        # 원본 색을 그대로 섞으면 하늘의 진한 파랑이 되살아나므로 채도를 낮춰 섞는다.
+        plain = [mix(luma(plain), x, 0.6) for x in plain]
+        return tuple(mix(a, b, amount) for a, b in zip(plain, look(*rgb)))
+    return apply
+
+
+def lighter_look(name):
+    look = LOOKS[name]
+    return lighter(film_look(look), look["contrast"], look["black"], look["white"])
+
+
 FUNCTIONS = {"Amelie": amelie, "Amelie2": amelie2, "Amelie3": amelie3, "Amelie4": amelie4,
              "Amelie5": amelie5,
-             **{name: film_look(look) for name, look in LOOKS.items()}}
+             **{name: film_look(look) for name, look in LOOKS.items()},
+             # 색이 덜 들어간 버전: 바로 앞 버전의 색을 절반만 입힌다.
+             "Amelie6": lighter(amelie5, 0.55, 0.020, 0.975),
+             "ChungkingExpress3": lighter_look("ChungkingExpress2"), "LaLaLand3": lighter_look("LaLaLand2")}
 
 
 def write_cube(path, title, fn):
