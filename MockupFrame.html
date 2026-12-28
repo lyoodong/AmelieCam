@@ -17,16 +17,14 @@ h1 { margin: 0; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
 .picker .on { background: #151617; color: #fff; }
 main { display: grid; justify-content: center; padding: 0 16px 64px; }
 
-/* 배경은 테두리와 같은 색에서 시작해 화면 양 끝으로 갈수록 어두워진다. --left와 --right는 테두리의 양 끝이다. */
-@property --left { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --right { syntax: '<length>'; inherits: true; initial-value: 852px; }
 /* 화면: 아이폰 15를 가로로 든 852×393. 위쪽(다이내믹 아일랜드)이 왼쪽이다. 홈 막대는 숨긴다. */
-.phone { position: relative; width: 852px; height: 393px; zoom: var(--fit, 1); overflow: hidden; border-radius: 52px; color: #fff; background: linear-gradient(90deg, var(--dark), var(--frame) var(--left) var(--right), var(--dark)); transition: --left .25s, --right .25s; box-shadow: 0 0 0 9px #17181a, 0 26px 50px #0005; user-select: none; }
+.phone { position: relative; width: 852px; height: 393px; zoom: var(--fit, 1); overflow: hidden; border-radius: 52px; color: #fff; background: #000; box-shadow: 0 0 0 9px #17181a, 0 26px 50px #0005; user-select: none; }
 .phone[hidden] { display: none; }
 .phone > * { position: absolute; }
 .island { left: 11px; top: 133.5px; width: 37px; height: 126px; border-radius: 19px; background: #000; }
-/* 사진 테두리. 프리뷰 위아래에만 32 두께로 두고, 회색을 섞은 장면 색을 칠한다. */
-.frame { background: var(--frame); transition: left .25s, top .25s, width .25s, height .25s, background .3s; }
+/* 사진 테두리. 사진에 닿은 곳은 회색을 섞은 장면 색이고, 바깥으로 32를 가면서 검은색이 된다. 저장하는 사진에는 위아래만 들어간다. */
+.frame { transition: left .25s, top .25s, width .25s, height .25s; }
+.frame::before { content: ""; position: absolute; inset: -32px; background: linear-gradient(to top, var(--fade)) 32px 0 / calc(100% - 64px) 32px, linear-gradient(var(--fade)) 32px 100% / calc(100% - 64px) 32px, linear-gradient(to left, var(--fade)) 0 32px / 32px calc(100% - 64px), linear-gradient(to right, var(--fade)) 100% 32px / 32px calc(100% - 64px), radial-gradient(circle 32px at 100% 100%, var(--fade)) 0 0 / 32px 32px, radial-gradient(circle 32px at 0 100%, var(--fade)) 100% 0 / 32px 32px, radial-gradient(circle 32px at 100% 0, var(--fade)) 0 100% / 32px 32px, radial-gradient(circle 32px at 0 0, var(--fade)) 100% 100% / 32px 32px; background-repeat: no-repeat; }
 .shot { overflow: hidden; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity .12s; }
 .busy .shot img { opacity: .35; }
@@ -57,7 +55,7 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .list { position: absolute; inset: 44px 59px 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 145px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 145px; object-fit: cover; }
 .large { position: absolute; inset: 44px 59px 21px; } .large img { width: 100%; height: 100%; object-fit: contain; }
 .one .list, .one .close, .one b, .result:not(.one) .back, .result:not(.one) .large { display: none; }
-@media (prefers-reduced-motion: reduce) { .phone, .frame, .shot, .dialog, .dialog div { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .frame, .shot, .dialog, .dialog div { transition: none; } }
 </style>
 </head>
 <body>
@@ -86,8 +84,16 @@ const framed = (box) => ({ ...box, y: box.y - border, height: box.height + borde
 const place = (element, box) => Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
 // 앱의 Backdrop.swift와 같은 계산. 장면에서 뽑은 색의 밝기만 바꾼다.
 const tint = (mean, brightness) => `rgb(${mean.map((v) => (v * brightness / Math.max(...mean, .01) * 255).toFixed(1)).join(' ')})`;
-// 테두리 색. 장면 색과 회색을 반씩 섞는다. 배경의 어두운 끝도 밝기만 낮춘 같은 색이다.
-const frameColor = ({ whole }, brightness = .24) => { const top = Math.max(...whole, .01), gray = whole.reduce((a, b) => a + b) / 3; return tint(whole.map((v) => (v + gray) / 2), brightness * (top + gray) / 2 / top); };
+// 테두리 색. 장면 색과 회색을 반씩 섞는다.
+const frameColor = ({ whole }) => { const top = Math.max(...whole, .01), gray = whole.reduce((a, b) => a + b) / 3; return tint(whole.map((v) => (v + gray) / 2), .36 * (top + gray) / 2 / top); };
+// 테두리가 검은색으로 사라지는 단계: [사진에서 떨어진 정도, 진하기]
+const fade = (color) => Array.from({ length: 9 }, (_, i) => [i / 8, color.replace(')', ` / ${1 - ease(i / 8)})`)]);
+function paintBands(g, y, width, height, color) {
+  for (const [from, to] of [[y, y - border], [y + height, y + height + border]]) {
+    const gradient = g.createLinearGradient(0, from, 0, to); fade(color).forEach((stop) => gradient.addColorStop(...stop));
+    g.fillStyle = gradient; g.fillRect(0, Math.min(from, to), width, border);
+  }
+}
 const load = async (src) => { const image = new Image(); image.src = src; await image.decode(); return image; };
 
 // 사진의 평균색. 앱과 같게 색이 진한 곳에 무게를 더 준다.
@@ -103,7 +109,7 @@ async function framedPhoto(src, ratio) {
   const image = await load(src), box = finder(ratio), k = 720 / box.height, canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   canvas.width = Math.round(box.width * k); canvas.height = Math.round((box.height + border * 2) * k); g.scale(k, k);
   const zoom = Math.max(box.width / image.width, box.height / image.height), w = box.width / zoom, h = box.height / zoom, crop = [(image.width - w) / 2, (image.height - h) / 2, w, h];
-  g.fillStyle = frameColor({ whole: meanColor(image, ...crop) }); g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillRect(0, 0, canvas.width, canvas.height); paintBands(g, border, box.width, box.height, frameColor({ whole: meanColor(image, ...crop) }));
   g.drawImage(image, ...crop, 0, border, box.width, box.height);
   return canvas.toDataURL('image/jpeg', .88);
 }
@@ -172,7 +178,7 @@ async function dropTextures(plain, graded, color, box) {
   const [a, b] = await Promise.all([load(plain), load(graded)]), tex = { size, plain: read(a), film: read(b) };
   // 프리뷰 오른쪽 끝 80pt와 아래 테두리. 방울과 이어진 부분을 이 색으로 칠한다.
   const { scale, strip, height, top } = drop, zoom = Math.max(box.width / a.width, box.height / a.height), w = a.width * zoom, h = a.height * zoom;
-  canvas.width = strip * scale; canvas.height = height * scale; g.scale(scale, scale); g.fillStyle = color; g.fillRect(0, 0, strip, height);
+  canvas.width = strip * scale; canvas.height = height * scale; g.scale(scale, scale); g.fillStyle = '#000'; g.fillRect(0, 0, strip, height); paintBands(g, box.y - top, strip, box.height, color);
   g.beginPath(); g.rect(0, box.y - top, strip, box.height); g.clip(); g.drawImage(a, strip - (box.width + w) / 2, box.y - top + (box.height - h) / 2, w, h);
   return { ...tex, strip: g.getImageData(0, 0, canvas.width, canvas.height).data };
 }
@@ -181,7 +187,7 @@ let app = 0, photo = 0, seconds = 1;
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="phone" id="${id}">
-  <div class="island"></div><div class="frame"></div>
+  <div class="frame"></div><div class="island"></div>
   <div class="shot"><img alt=""><div class="lines"></div></div>
   <div class="pill">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span>${r}</span></button>`).join('')}</div>
   <button class="ring" style="${at(730, 32, 56)}" data-act="grid" aria-label="격자"><span>${gridIcon}</span></button>
@@ -199,9 +205,9 @@ const updates = apps.map((app) => {
   let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, frame = 0;
   const update = () => {
     const box = finder(ratio), { plain } = PHOTOS[photo];
-    place(shot, box); place(find('.frame'), framed(box));
+    place(shot, box); place(find('.frame'), box);
     if (shot.firstChild.src !== plain.src) shot.firstChild.src = plain.src;
-    Object.entries({ frame: frameColor(plain), dark: frameColor(plain, .05), left: `${box.x}px`, right: `${box.x + box.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
+    phone.style.setProperty('--fade', fade(frameColor(plain)).map(([at, color]) => `${color} ${at * 100}%`).join());
     phone.classList.toggle('grid', grid);
     all('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
     all('[data-v]').forEach((b) => { b.textContent = `V${+b.dataset.v + 1}${+b.dataset.v === version ? ' (사용 중)' : ''}`; });
