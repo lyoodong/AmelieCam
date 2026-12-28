@@ -7,7 +7,7 @@
 ## 사용자 지시 (항상 지킬 것)
 
 ### 작업 방식
-- 코드를 수정하면 커밋하고 바로 `origin/main`에 강제 푸시한다. 순서는 아래 "커밋과 푸시"를 따른다.
+- 코드를 수정하면 커밋까지만 한다. 원격 푸시는 사용자가 하라고 할 때만 한다. 순서는 아래 "커밋과 푸시"를 따른다.
 - 답변은 한국어 존댓말로 짧게. 완료 보고는 AS-IS → TO-BE.
 - 시안은 하나만 만든다. 토큰을 낭비하지 않는다.
 - "적용해"라고 하면 확인을 되묻지 말고 바로 적용한다. "의견", "제안", "검토만"이라고 하면 수정하지 않고 의견만 낸다.
@@ -67,7 +67,7 @@ WSL에서는 Xcode 빌드와 실제 아이폰 동작을 확인할 수 없다. �
 - 앱에 들어가는 파일을 바꿔 푸시하면 GitHub가 바로 빌드해 TestFlight에 올린다. 공개 저장소인 동안은 무료이고, 출시 후 비공개로 돌리면 맥 빌드 시간이 사용량에서 빠진다. 공개인 동안은 `https://api.github.com/repos/lyoodong/AmelieCam/actions/runs`로 결과를 확인해 보고한다.
 - 커밋 형식은 전역 지침을 따른다: `[feat] 제목` + Description / AS-IS / TO-BE. Co-Authored-By 같은 서명 줄은 넣지 않는다.
 - WSL git에는 작성자와 로그인 정보가 없다. 작성자는 지난 커밋의 값을 `-c user.name`, `-c user.email`로 넘기고, fetch와 push는 윈도우 git(`/mnt/c/Program Files/Git/cmd/git.exe`)을 쓴다.
-- 푸시 순서
+- 푸시 순서 (사용자가 푸시하라고 했을 때만)
   1. `fetch origin`
   2. `git log HEAD..origin/main`이 비어 있는지 확인
   3. 비어 있으면 `push --force-with-lease origin main`
