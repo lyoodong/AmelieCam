@@ -20,6 +20,7 @@ struct CameraScreen: View {
                 let layout = CameraLayout(size: screen.size, leading: safe.safeAreaInsets.leading,
                                           aspect: model.shot.ratio.aspect)
                 ZStack {
+                    BackdropView(backdrop: model.backdrop, framed: layout.frame)
                     Color.black
                         .frame(width: layout.frame.width, height: layout.frame.height)
                         .position(x: layout.frame.midX, y: layout.frame.midY)
@@ -36,7 +37,6 @@ struct CameraScreen: View {
             }
             .ignoresSafeArea()
         }
-        .background { BackdropView(backdrop: model.backdrop).ignoresSafeArea() }
         .persistentSystemOverlays(.hidden) // 홈 막대가 프레임을 가리지 않게
         .task(id: scenePhase) {
             switch scenePhase {

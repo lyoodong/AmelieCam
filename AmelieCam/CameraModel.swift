@@ -56,7 +56,7 @@ final class CameraModel: ObservableObject {
                                                 samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
-                if let colors = frame.backdrop { backdrop?.update(colors) }
+                if let color = frame.backdrop { backdrop?.update(color) }
             }
         }
         service.onCaptureFinished = { [weak self] in

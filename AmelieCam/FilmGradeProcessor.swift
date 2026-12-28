@@ -9,7 +9,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         /// 크롭 전 이미지에서 화면에 보이는 영역(0~1, 좌상단 원점).
         let visibleCrop: CGRect
         /// 요청한 프레임에서만 뽑는다.
-        let backdrop: BackdropColors?
+        let backdrop: BackdropColor?
     }
 
     private static let previewLongEdge: CGFloat = 1440
@@ -43,7 +43,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         let visibleCrop = CGRect(x: visible.minX / extent.width, y: visible.minY / extent.height,
                                  width: visible.width / extent.width, height: visible.height / extent.height)
         return Preview(image: result, visibleCrop: visibleCrop,
-                       backdrop: samplesBackdrop ? BackdropColors(sampling: shown) : nil)
+                       backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
     }
 
     /// 룩을 적용하고 크롭한 뒤 검은 프레임을 둘러 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
