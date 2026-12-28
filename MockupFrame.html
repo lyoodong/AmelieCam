@@ -18,30 +18,25 @@ h1 { margin: 0; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
 main { display: grid; justify-content: center; padding: 0 16px 64px; }
 
 /* 배경은 프리뷰 양옆에서 가장 밝고 화면 양 끝으로 갈수록 어두워진다. 위아래 여백에도 보인다. --left와 --right는 프리뷰의 양 끝이다. */
-@property --left { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --right { syntax: '<length>'; inherits: true; initial-value: 852px; }
 /* 화면: 아이폰 15를 가로로 든 852×393. 위쪽(다이내믹 아일랜드)이 왼쪽이다. 홈 막대는 숨긴다. */
-.phone { position: relative; width: 852px; height: 393px; zoom: var(--fit, 1); overflow: hidden; border-radius: 52px; color: #fff; background: linear-gradient(90deg, var(--dark), var(--color) var(--left) var(--right), var(--dark)); transition: --left .25s, --right .25s; box-shadow: 0 0 0 9px #17181a, 0 26px 50px #0005; user-select: none; }
+.phone { position: relative; width: 852px; height: 393px; zoom: var(--fit, 1); overflow: hidden; border-radius: 52px; color: #fff; background: linear-gradient(90deg, var(--dark), var(--color) var(--left) var(--right), var(--dark)); box-shadow: 0 0 0 9px #17181a, 0 26px 50px #0005; user-select: none; }
 .phone[hidden] { display: none; }
 .phone > * { position: absolute; }
 .island { left: 11px; top: 133.5px; width: 37px; height: 126px; border-radius: 19px; background: #000; }
-.shot { overflow: hidden; border-radius: 12px; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
+.shot { overflow: hidden; border-radius: 12px; background: #000; cursor: crosshair; }
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity .12s; }
 .busy .shot img { opacity: .35; }
 .lines { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent calc(33.33% - .5px), #fff7 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #fff7 0 calc(66.66% + .5px), transparent 0), linear-gradient(transparent calc(33.33% - .5px), #fff7 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #fff7 0 calc(66.66% + .5px), transparent 0); }
 .phone:not(.grid) .lines { display: none; }
 .focus { position: absolute; width: 72px; height: 72px; margin: -36px; border: 1.5px solid #fff; border-radius: 4px; animation: focus 1.4s forwards; pointer-events: none; }
 @keyframes focus { 0% { transform: scale(1.5); opacity: 0; } 18%, 85% { transform: none; opacity: 1; } 100% { opacity: 0; } }
-.pill { left: 656px; top: 132.5px; width: 44px; height: 128px; border-radius: 22px; background: #ffffff1f; }
-.pill button { display: block; width: 44px; height: 64px; padding: 4px; font-size: 13px; font-weight: 600; opacity: .6; } .pill span { display: grid; place-items: center; height: 56px; border-radius: 18px; }
-.pill .on { opacity: 1; } .pill .on span { background: #ffffff2e; }
 .ring { border-radius: 50%; background: #ffffff1f; padding: 4px; } .ring > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: #ffffff2e; }
 .ring .album { background: #ffffff2e center / cover; }
 .gridicon { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; }
 .phone:not(.grid) .gridicon { opacity: .55; } .phone:not(.grid) [data-act=grid] span { background: none; }
 .shutter { padding: 7px; transition: transform .12s; } .shutter:active { transform: scale(.92); } .shutter > span { background: #fff; }
 .ring canvas { position: absolute; inset: 0; width: 56px; height: 56px; pointer-events: none; }
-.version { left: 790px; top: 43px; width: 56px; height: 34px; } .version span { display: block; width: 44px; margin: auto; border-radius: 10px; background: #ffffff1f; color: #fff9; font-size: 11px; font-weight: 600; line-height: 20px; }
+.version { left: 97px; top: 316px; width: 56px; height: 34px; } .version span { display: block; width: 44px; margin: auto; border-radius: 10px; background: #ffffff1f; color: #fff9; font-size: 11px; font-weight: 600; line-height: 20px; }
 /* 버전 선택 창. 실제 모양은 iOS가 정한다. */
 .dialog { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 21px; background: #0007; transition: opacity .2s, visibility .2s; }
 .phone:not(.choosing) .dialog { opacity: 0; visibility: hidden; }
@@ -54,11 +49,11 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .list { position: absolute; inset: 44px 59px 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 145px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 145px; object-fit: cover; }
 .large { position: absolute; inset: 44px 59px 21px; } .large img { width: 100%; height: 100%; object-fit: contain; }
 .one .list, .one .close, .one b, .result:not(.one) .back, .result:not(.one) .large { display: none; }
-@media (prefers-reduced-motion: reduce) { .phone, .shot, .dialog, .dialog div { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dialog, .dialog div { transition: none; } }
 </style>
 </head>
 <body>
-<div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준입니다. 촬영한 결과는 오른쪽 아래 버튼에서 볼 수 있습니다.</p><div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
+<div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준이고 뷰파인더는 1.43:1입니다. 촬영한 결과는 오른쪽 아래 버튼에서 볼 수 있습니다.</p><div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
 <main></main>
 <script>
 // 사진: Wilfredo Rodríguez, Hong Kong night street 2, CC0 (위키미디어 공용). plain은 필터 없는 원본, 나머지는 앱 필터를 버전 순서대로 입힌 것
@@ -75,8 +70,8 @@ const apps = [
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
 
-// 프리뷰의 자리(pt). 위아래 여백은 32다.
-const finder = (ratio) => { const height = 393 - 32 * 2, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: 32, width, height }; };
+// 뷰파인더의 자리(pt). 1.43:1이고 위아래 여백은 32, 화면 한가운데다. 왼쪽에는 찍기 전에 정하는 것, 오른쪽에는 촬영과 결과를 둔다.
+const height = 393 - 32 * 2, width = height * 1.43, finder = { x: (852 - width) / 2, y: 32, width, height };
 const place = (element, box) => Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
 // 배경색. 장면에서 뽑은 색과 회색을 반씩 섞고 밝기를 맞춘다.
 const backdrop = ({ whole }, brightness) => {
@@ -85,13 +80,13 @@ const backdrop = ({ whole }, brightness) => {
 };
 const load = async (src) => { const image = new Image(); image.src = src; await image.decode(); return image; };
 
-// 사진을 프리뷰 비율로 자르는 자리: [x, y, 폭, 높이]
+// 사진을 뷰파인더 비율로 자르는 자리: [x, y, 폭, 높이]
 const cover = (image, box) => { const zoom = Math.max(box.width / image.width, box.height / image.height), w = box.width / zoom, h = box.height / zoom; return [(image.width - w) / 2, (image.height - h) / 2, w, h]; };
 // 저장하는 사진. 테두리 없이 화면과 같은 비율로 자른다.
-async function croppedPhoto(src, ratio) {
-  const image = await load(src), box = finder(ratio), canvas = document.createElement('canvas');
-  canvas.height = 720; canvas.width = Math.round(720 * box.width / box.height);
-  canvas.getContext('2d').drawImage(image, ...cover(image, box), 0, 0, canvas.width, canvas.height);
+async function croppedPhoto(src) {
+  const image = await load(src), canvas = document.createElement('canvas');
+  canvas.height = 720; canvas.width = Math.round(720 * finder.width / finder.height);
+  canvas.getContext('2d').drawImage(image, ...cover(image, finder), 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', .92);
 }
 
@@ -117,8 +112,7 @@ const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="phone" id="${id}">
   <div class="island"></div>
   <div class="shot"><img alt=""><div class="lines"></div></div>
-  <div class="pill">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span>${r}</span></button>`).join('')}</div>
-  <button class="ring" style="${at(730, 32, 56)}" data-act="grid" aria-label="격자"><span>${gridIcon}</span></button>
+  <button class="ring" style="${at(97, 32, 56)}" data-act="grid" aria-label="격자"><span>${gridIcon}</span></button>
   <button class="ring shutter" style="${at(714, 152.5, 88)}" data-act="shoot" aria-label="촬영"><span></span></button>
   <button class="ring" style="${at(730, 305, 56)}" data-act="album" aria-label="찍은 사진 보기" disabled><span class="album"></span><canvas></canvas></button>
   <button class="version" data-act="versions"><span></span></button>
@@ -129,14 +123,13 @@ document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="pho
 const updates = apps.map((app) => {
   const phone = document.getElementById(app.id), find = (selector) => phone.querySelector(selector), all = (selector) => [...phone.querySelectorAll(selector)];
   const shot = find('.shot'), album = find('.album'), result = find('.result'), versionButton = find('.version');
-  let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, spin = 0, working = 0, stop = 0;
+  let version = PHOTOS[0][app.id].length - 1, grid = true, started = 0, spin = 0, working = 0, stop = 0;
   const update = () => {
-    const box = finder(ratio), { plain } = PHOTOS[photo];
-    place(shot, box);
-    Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${box.x}px`, right: `${box.x + box.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
+    const { plain } = PHOTOS[photo];
+    place(shot, finder);
+    Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${finder.x}px`, right: `${finder.x + finder.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
     if (shot.firstChild.src !== plain.src) shot.firstChild.src = plain.src;
     phone.classList.toggle('grid', grid);
-    all('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
     all('[data-v]').forEach((b) => { b.textContent = `V${+b.dataset.v + 1}${+b.dataset.v === version ? ' (사용 중)' : ''}`; });
     versionButton.firstChild.textContent = `V${version + 1}`; versionButton.setAttribute('aria-label', `필름 버전 ${version + 1}`);
   };
@@ -151,7 +144,7 @@ const updates = apps.map((app) => {
     spin = done ? 0 : requestAnimationFrame(tick);
   };
   const develop = async (picture) => {
-    const [saved] = await Promise.all([croppedPhoto(picture.graded, picture.ratio), new Promise((next) => setTimeout(next, seconds * 1000))]);
+    const [saved] = await Promise.all([croppedPhoto(picture.graded), new Promise((next) => setTimeout(next, seconds * 1000))]);
     finish({ ...picture, saved });
     const now = performance.now();
     if (!--working) stop = started + Math.ceil((now - started) / ringLength) * ringLength;
@@ -177,12 +170,11 @@ const updates = apps.map((app) => {
       return;
     }
     if (!button) return;
-    if (button.dataset.r) { ratio = button.dataset.r; shot.querySelector('.focus')?.remove(); }
     if (act === 'grid') grid = !grid;
     if (act === 'album') { shot.querySelector('.focus')?.remove(); result.classList.remove('one'); phone.classList.add('reviewing'); }
     if (act === 'versions') phone.classList.add('choosing');
     if (act === 'shoot' && !phone.classList.contains('busy')) {
-      const picture = { graded: PHOTOS[photo][app.id][version], ratio };
+      const picture = { graded: PHOTOS[photo][app.id][version] };
       phone.classList.add('busy'); setTimeout(() => { phone.classList.remove('busy'); develop(picture); }, 350);
       working += 1; if (!spin) { started = performance.now(); spin = requestAnimationFrame(tick); } // 도는 동안 또 찍으면 이어서 돈다
     }
