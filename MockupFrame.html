@@ -28,10 +28,12 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 /* 검은 프레임. 저장하는 사진에 그대로 들어간다. 프레임 바깥은 장면 색 배경이다. */
 .frame { background: #000; transition: left .25s, top .25s, width .25s, height .25s; }
 /* 사진 위아래 끝은 프레임으로 부드럽게 사라진다. */
-.shot::after { content: ""; position: absolute; inset: 0; pointer-events: none; --soft: #000, #000000d6 25%, #00000080 50%, #00000029 75%, #0000; background: linear-gradient(var(--soft)) 0 0 / 100% var(--softness) no-repeat, linear-gradient(to top, var(--soft)) 0 100% / 100% var(--softness) no-repeat; }
+.shot::after, .cell::after { content: ""; position: absolute; inset: 0; pointer-events: none; --soft: #000, #000000d6 25%, #00000080 50%, #00000029 75%, #0000; background: linear-gradient(var(--soft)) 0 0 / 100% var(--softness) no-repeat, linear-gradient(to top, var(--soft)) 0 100% / 100% var(--softness) no-repeat; }
 .shot { overflow: hidden; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity .12s; }
 .busy .shot img { opacity: .35; }
+/* 버튼으로 옮겨 가는 사진 한 칸. 검은 프레임까지 함께 움직인다. */
+.cell { overflow: hidden; background: #000; pointer-events: none; will-change: transform; } .cell::after { inset: 32px 0; } .cell img { position: absolute; left: .25%; top: 32px; width: 99.5%; height: calc(100% - 64px); object-fit: cover; }
 .lines { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent calc(33.33% - .5px), #fff7 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #fff7 0 calc(66.66% + .5px), transparent 0), linear-gradient(transparent calc(33.33% - .5px), #fff7 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #fff7 0 calc(66.66% + .5px), transparent 0); }
 .phone:not(.grid) .lines { display: none; }
 .focus { position: absolute; width: 72px; height: 72px; margin: -36px; border: 1.5px solid #fff; border-radius: 4px; animation: focus 1.4s forwards; pointer-events: none; }
@@ -40,12 +42,11 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .pill button { display: block; width: 44px; height: 64px; padding: 4px; font-size: 13px; font-weight: 600; opacity: .6; } .pill span { display: grid; place-items: center; height: 56px; border-radius: 18px; }
 .pill .on { opacity: 1; } .pill .on span { background: #ffffff2e; }
 .ring { border-radius: 50%; background: #ffffff1f; padding: 4px; } .ring > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: #ffffff2e; }
-.ring .album { background: #ffffff2e center / cover; }
+.ring .album { position: relative; overflow: hidden; } .album canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; }
 .gridicon { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; }
 .phone:not(.grid) .gridicon { opacity: .55; } .phone:not(.grid) [data-act=grid] span { background: none; }
 .shutter { padding: 7px; transition: transform .12s; } .shutter:active { transform: scale(.92); } .shutter > span { background: #fff; }
 .shutter canvas { position: absolute; inset: 0; width: 88px; height: 88px; pointer-events: none; }
-.drop { left: 546px; top: 243px; width: 260px; height: 150px; pointer-events: none; }
 .version { left: 790px; top: 43px; width: 56px; height: 34px; } .version span { display: block; width: 44px; margin: auto; border-radius: 10px; background: #ffffff1f; color: #fff9; font-size: 11px; font-weight: 600; line-height: 20px; }
 /* 버전 선택 창. 실제 모양은 iOS가 정한다. */
 .dialog { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 21px; background: #0007; transition: opacity .2s, visibility .2s; }
@@ -125,57 +126,36 @@ function drawRing(canvas, app, time) {
   g.beginPath(); g.arc(c, c, c - ring.width / 2, tail, tail + arc); g.stroke();
 }
 
-// 물방울. 앱의 photo_drop.c와 같은 계산이다. 처리하는 동안 프리뷰 오른쪽에 맺혀 있다가, 끝나는 순간 떨어져 나가 결과 버튼과 합쳐진다.
-// 프리뷰, 방울, 버튼을 부드러운 합집합(smin)으로 이어 액체처럼 붙고 끊어진다. 길이는 pt, 시간은 초.
-const drop = { left: 546, top: 243, width: 260, height: 150, scale: 2, x: 758, y: 333, radius: 24, rim: 28, fly: .34, settle: .5, least: .3, strip: 80 };
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
-// 지금 방울의 위치와 모양. start: 처리 시작, done: 처리가 끝난 때(없으면 아직 처리 중), box: 프리뷰.
-function dropState(job, now, box) {
-  const edge = box.x + box.width, y = box.y + box.height - 44;
-  const hang = (t) => { const s = 1 - Math.exp(-t / .4); return { x: edge + mix(-60, 36, s) + Math.sin(t * 7) * 1.3 * s, r: 10 + 8 * s }; };
-  const released = job.done === undefined ? Infinity : Math.max(job.done, job.start + drop.least);
-  if (now < released) return { ...hang(now - job.start), y, sx: 1, sy: 1, film: 0, glow: 1, bounce: 0 };
-  const from = hang(released - job.start), p = (now - released) / drop.fly;
-  if (p < 1) { const sx = 1 + .3 * p; return { x: mix(from.x, drop.x, p * p), y: mix(y, drop.y, p), r: mix(from.r, drop.radius, p), sx, sy: 1 / Math.sqrt(sx), film: clamp(p * 1.6 - .5), glow: 1, bounce: 0 }; }
-  const q = now - released - drop.fly, wave = Math.exp(-q * 8) * Math.cos(q * 22);
-  return { x: drop.x + 5 * Math.exp(-q * 9) * Math.sin(q * 22), y: drop.y, r: drop.radius, sx: 1 - .15 * wave, sy: 1 + .15 * wave, film: 1, glow: clamp(1 - q * 4), bounce: .12 * Math.exp(-q * 8) * Math.sin(q * 20), ended: q > drop.settle };
-}
-function paintDrop(canvas, state, box, tex) {
-  const { scale, left, top } = drop, W = drop.width * scale, H = drop.height * scale, g = canvas.getContext('2d');
-  if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
-  if (!state) return g.clearRect(0, 0, W, H);
-  const out = g.createImageData(W, H), data = out.data, { x: cx, y: cy, r, sx, sy, film: filter, glow } = state, least = Math.min(sx, sy);
-  const edge = box.x + box.width, floor = box.y + box.height, mx = box.x + box.width / 2, my = box.y + box.height / 2, n = tex.size;
-  const pull = 20 * clamp((Math.abs(cx - drop.x) - 4) / 40); // 버튼 안에 들어오면 테두리로 번지지 않는다
-  for (let j = 0, i = 0; j < H; j++) for (let k = 0; k < W; k++, i += 4) {
-    const x = left + (k + .5) / scale, y = top + (j + .5) / scale;
-    const dx = (x - cx) / sx, dy = (y - cy) / sy, d = Math.hypot(dx, dy), inDrop = (d - r) * least;
-    const qx = Math.abs(x - mx) - box.width / 2, qy = Math.abs(y - my) - box.height / 2, inBox = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
-    const inButton = Math.hypot(x - drop.x, y - drop.y) - drop.rim;
-    const outside = clamp(1.5 + inBox * scale), soft = 44 * ease((x - edge + 16) / 16); // 프리뷰는 오른쪽으로만 늘어난다
-    const near = soft ? clamp(.5 - smin(inBox, inDrop, soft) * scale) * clamp(.5 + (floor - y) * scale) * clamp(1.5 + (x - edge) * scale) : 0;
-    const far = clamp(.5 - (pull ? smin(inButton, inDrop, pull) : Math.min(inButton, inDrop)) * scale) * Math.max(clamp(.5 + inButton * scale), clamp(.5 - inDrop * scale));
-    const alpha = Math.max(near, far) * outside; if (alpha <= 0) continue;
-    // 프리뷰 쪽은 끝 색이 늘어나고, 방울 안에는 찍은 사진이 비친다. 옮겨 가면서 필터 색으로 바뀐다.
-    const w = clamp((inBox - inDrop) / 24 + .5), a = (Math.round(clamp(dy / r * .5 + .5) * (n - 1)) * n + Math.round(clamp(dx / r * .5 + .5) * (n - 1))) * 4;
-    const b = (j * drop.strip * scale + Math.round(clamp(drop.strip - 1 - Math.max(0, x - edge) * .7, 0, drop.strip - 1) * scale)) * 4;
-    const nx = dx / r, ny = dy / r, rim = clamp((d / r - .7) / .3), light = glow * w * (.4 * rim * Math.max(0, -.5 * nx - .86 * ny) + .22 * rim * Math.max(0, .5 * nx + .86 * ny) + .55 * clamp(1 - Math.hypot((nx + .34) / .2, (ny + .5) / .12)));
-    for (let c = 0; c < 3; c++) { const value = mix(tex.strip[b + c], mix(tex.plain[a + c], tex.film[a + c], filter), w); data[i + c] = value + (255 - value) * light; }
-    data[i + 3] = alpha * 255;
-  }
-  g.putImageData(out, 0, 0);
-}
-async function dropTextures(plain, graded, box) {
-  const size = 48 * drop.scale, canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true }); canvas.width = canvas.height = size;
-  const read = (image) => {
-    const zoom = size / Math.min(image.width, image.height), w = image.width * zoom, h = image.height * zoom;
-    g.drawImage(image, (size - w) / 2, (size - h) / 2, w, h); return g.getImageData(0, 0, size, size).data;
+// 필름 감기. 찍은 장면이 검은 프레임째 오른쪽으로 밀려나 찍은 사진 버튼에 들어가고, 다음 장면이 왼쪽에서 따라 들어온다.
+// 버튼에서는 필터 없는 어두운 사진으로 기다리다가, 처리가 끝나는 순간 왼쪽부터 필름 색이 입혀진다. 길이는 pt, 시간은 초.
+const wind = { x: 758, y: 333, size: 48, gap: 10, gate: .56, fly: .62, tint: .45, dim: .5 };
+// 지금 모양. start: 감기 시작, done: 처리가 끝난 때(없으면 아직 처리 중), box: 찍을 때의 프리뷰.
+function windState({ start, done = Infinity, box }, now) {
+  const t = now - start, p = clamp(t / wind.fly), q = t - wind.fly, film = clamp((now - Math.max(done, start + wind.fly)) / wind.tint);
+  return {
+    next: ease(t / wind.gate), x: mix(box.x + box.width / 2, wind.x, ease(p)), y: mix(box.y + box.height / 2, wind.y, ease((p - .2) / .8)),
+    scale: (wind.size / box.height) ** ease((p - .12) / .88), round: ease((p - .4) / .6), light: mix(1, wind.dim, ease((p - .5) / .5)),
+    landed: p === 1, film, bounce: p < 1 ? 0 : .08 * Math.exp(-q * 9) * Math.sin(q * 22), ended: film === 1 && q > .5,
   };
-  const [a, b] = await Promise.all([load(plain), load(graded)]), tex = { size, plain: read(a), film: read(b) };
-  // 프리뷰 오른쪽 끝 80pt. 방울과 이어진 부분을 이 색으로 칠한다.
-  const { scale, strip, height, top } = drop; canvas.width = strip * scale; canvas.height = height * scale; g.scale(scale, scale);
-  g.fillRect(0, 0, strip, height); g.drawImage(a, ...cover(a, box), strip - box.width, box.y - top, box.width, box.height);
-  return { ...tex, strip: g.getImageData(0, 0, canvas.width, canvas.height).data };
+}
+function paintWind({ cell, box, plain, film }, state) {
+  const all = outer(box), side = (all.width - box.height) / 2 * state.round;
+  cell.style.transform = `translate(${state.x - all.x - all.width / 2}px, ${state.y - all.y - all.height / 2}px) scale(${state.scale})`;
+  cell.style.clipPath = `inset(${frame.bar * state.round}px ${side}px round ${box.height / 2 * state.round}px)`; // 버튼에 닿을 때 원이 된다
+  cell.firstChild.style.opacity = state.light;
+  plain.style.filter = `brightness(${wind.dim})`;
+  film.style.maskImage = `linear-gradient(90deg, #000 ${state.film * 150 - 50}%, #0000 ${state.film * 150}%)`;
+}
+// 다음 장면은 검은 칸 하나만큼 떨어져 따라온다.
+const paintNext = (shot, box, next) => shot.querySelectorAll('img, .lines').forEach((part) => { part.style.transform = next < 1 ? `translateX(${(next - 1) * (outer(box).width + wind.gap)}px)` : ''; });
+async function windJob({ plain, graded, ratio }) {
+  const box = finder(ratio), images = await Promise.all([load(plain), load(graded)]), cell = document.createElement('div');
+  cell.className = 'cell'; cell.append(images[0]); images[0].alt = ''; place(cell, outer(box)); cell.style.setProperty('--softness', `${box.width * frame.soft}px`);
+  const [before, after] = images.map((image) => { // 버튼에 들어갈 가운데 정사각형
+    const canvas = document.createElement('canvas'), [x, y, w, h] = cover(image, box); canvas.width = canvas.height = wind.size * 3;
+    canvas.getContext('2d').drawImage(image, x + (w - h) / 2, y, h, h, 0, 0, canvas.width, canvas.height); return canvas;
+  });
+  return { box, cell, plain: before, film: after };
 }
 
 let app = 0, photo = 0, seconds = 1;
@@ -184,11 +164,10 @@ const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="phone" id="${id}">
   <div class="frame"></div><div class="island"></div>
   <div class="shot"><img alt=""><div class="lines"></div></div>
+  <button class="ring" style="${at(730, 305, 56)}" data-act="album" aria-label="찍은 사진 보기" disabled><span class="album"></span></button>
   <div class="pill">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span>${r}</span></button>`).join('')}</div>
   <button class="ring" style="${at(730, 32, 56)}" data-act="grid" aria-label="격자"><span>${gridIcon}</span></button>
   <button class="ring shutter" style="${at(714, 152.5, 88)}" data-act="shoot" aria-label="촬영"><span></span><canvas></canvas></button>
-  <button class="ring" style="${at(730, 305, 56)}" data-act="album" aria-label="찍은 사진 보기" disabled><span class="album"></span></button>
-  <canvas class="drop"></canvas>
   <button class="version" data-act="versions"><span></span></button>
   <div class="dialog"><div role="dialog" aria-label="필름 버전"><p>필름 버전</p>${PHOTOS[0][id].map((_, i) => `<button data-v="${i}"></button>`).join('')}</div><div><button class="cancel">취소</button></div></div>
   <div class="result"><div class="bar"><button class="back">‹ 찍은 사진</button><b>찍은 사진</b><button class="close">닫기</button></div><div class="list"></div><div class="large"><img alt="찍은 사진"></div></div>
@@ -196,8 +175,8 @@ document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="pho
 
 const updates = apps.map((app) => {
   const phone = document.getElementById(app.id), find = (selector) => phone.querySelector(selector), all = (selector) => [...phone.querySelectorAll(selector)];
-  const shot = find('.shot'), album = find('.album'), result = find('.result'), versionButton = find('.version'), dropCanvas = find('.drop'), jobs = [];
-  let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, spin = 0;
+  const shot = find('.shot'), album = find('.album'), result = find('.result'), versionButton = find('.version');
+  let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, spin = 0, jobs = [];
   const update = () => {
     const box = finder(ratio), { plain } = PHOTOS[photo];
     place(shot, box); place(find('.frame'), outer(box)); shot.style.setProperty('--softness', `${box.width * frame.soft}px`);
@@ -208,28 +187,28 @@ const updates = apps.map((app) => {
     all('[data-v]').forEach((b) => { b.textContent = `V${+b.dataset.v + 1}${+b.dataset.v === version ? ' (사용 중)' : ''}`; });
     versionButton.firstChild.textContent = `V${version + 1}`; versionButton.setAttribute('aria-label', `필름 버전 ${version + 1}`);
   };
-  const finish = (picture) => { // 새 사진이 목록 맨 앞에 온다
-    album.style.backgroundImage = `url(${picture.graded})`; album.parentElement.disabled = false;
-    const button = document.createElement('button'); button.innerHTML = '<img alt="찍은 사진">'; button.firstChild.src = button.picture = picture.saved; find('.list').prepend(button);
+  const finish = (saved) => { // 새 사진이 목록 맨 앞에 온다
+    album.parentElement.disabled = false;
+    const button = document.createElement('button'); button.innerHTML = '<img alt="찍은 사진">'; button.firstChild.src = button.picture = saved; find('.list').prepend(button);
   };
-  // 사진이 겹치면 앞의 방울이 떨어져 나간 뒤 다음 방울이 맺힌다.
-  const drip = () => {
-    const job = jobs[0], now = performance.now() / 1000, state = dropState(job, now, job.box);
-    album.parentElement.style.transform = state.bounce ? `scale(${1 + state.bounce})` : '';
-    if (state.film === 1 && !job.shown) { job.shown = true; finish(job); }
-    if (state.ended) {
-      jobs.shift(); paintDrop(dropCanvas); album.parentElement.style.transform = '';
-      if (!jobs.length) return;
-      jobs[0].start = now;
-    } else paintDrop(dropCanvas, state, job.box, job.tex);
-    requestAnimationFrame(drip);
+  // 연달아 찍으면 칸마다 따로 옮겨 가고, 프리뷰와 버튼은 마지막에 찍은 것을 따른다.
+  const roll = () => {
+    const now = performance.now() / 1000, states = jobs.map((job) => windState(job, now));
+    jobs.forEach((job, i) => {
+      paintWind(job, states[i]);
+      if (states[i].landed && job.cell.parentNode) { job.cell.remove(); album.replaceChildren(job.plain, job.film); }
+      if (now >= job.done && !job.listed) { job.listed = true; finish(job.saved); }
+    });
+    const last = states.at(-1), landed = states.findLast((state) => state.landed);
+    paintNext(shot, finder(ratio), last.next);
+    album.parentElement.style.transform = landed && !landed.ended ? `scale(${1 + landed.bounce})` : '';
+    jobs = jobs.filter((_, i) => !states[i].ended);
+    if (jobs.length) requestAnimationFrame(roll);
   };
-  const develop = async ({ graded, plain, ratio }) => {
-    const area = finder(ratio), box = { ...area, width: area.width - 2 }, start = performance.now() / 1000, wait = seconds;
-    const [tex, saved] = await Promise.all([dropTextures(plain.src, graded, box), framedPhoto(graded, ratio)]);
-    const job = { graded, saved, box, start, tex };
-    setTimeout(() => { job.done = performance.now() / 1000; }, Math.max(0, start + wait - performance.now() / 1000) * 1000);
-    if (jobs.push(job) === 1) drip();
+  const develop = (job) => {
+    job.start = performance.now() / 1000; album.parentElement.after(job.cell);
+    setTimeout(() => { job.done = performance.now() / 1000; }, seconds * 1000);
+    if (jobs.push(job) === 1) roll();
   };
   const tick = (now) => {
     const time = now - started; drawRing(find('.shutter canvas'), app, time);
@@ -261,8 +240,10 @@ const updates = apps.map((app) => {
     if (act === 'album') { shot.querySelector('.focus')?.remove(); result.classList.remove('one'); phone.classList.add('reviewing'); }
     if (act === 'versions') phone.classList.add('choosing');
     if (act === 'shoot' && !phone.classList.contains('busy')) {
-      const picture = { graded: PHOTOS[photo][app.id][version], plain: PHOTOS[photo].plain, ratio };
-      phone.classList.add('busy'); setTimeout(() => { phone.classList.remove('busy'); develop(picture); }, 350);
+      const picture = { graded: PHOTOS[photo][app.id][version], plain: PHOTOS[photo].plain.src, ratio };
+      phone.classList.add('busy');
+      // 옮겨 가는 동안 끊기지 않게, 찍는 사이에 그림을 미리 만든다.
+      Promise.all([windJob(picture), framedPhoto(picture.graded, ratio), new Promise((next) => setTimeout(next, 350))]).then(([job, saved]) => { phone.classList.remove('busy'); develop({ ...job, saved }); });
       cancelAnimationFrame(spin); started = performance.now(); spin = requestAnimationFrame(tick); // 다시 누르면 처음부터
     }
     update();
