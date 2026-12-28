@@ -84,7 +84,7 @@ const backdrop = (mean, boost, level) => {
   const gray = (mean[0] + mean[1] + mean[2]) / 3, vivid = mean.map((v) => Math.min(1, Math.max(0, gray + (v - gray) * boost)));
   return `rgb(${vivid.map((v) => (v * level / Math.max(...vivid, .01) * 255).toFixed(1)).join(' ')})`;
 };
-let photo = 0, tone = 0;
+let photo = 0, tone = 1; // 뽑은 색 그대로로 정함
 
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
