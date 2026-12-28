@@ -22,7 +22,7 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .phone[hidden] { display: none; }
 .phone > * { position: absolute; }
 .island { left: 11px; top: 133.5px; width: 37px; height: 126px; border-radius: 19px; background: #000; }
-/* 사진 테두리. 프리뷰를 32 두께로 두르고, 회색을 섞은 장면 색을 칠한다. */
+/* 사진 테두리. 프리뷰 위아래에만 32 두께로 두고, 회색을 섞은 장면 색을 칠한다. */
 .frame { background: var(--frame); transition: left .25s, top .25s, width .25s, height .25s, background .3s; }
 .shot { overflow: hidden; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity .12s; }
@@ -76,10 +76,10 @@ const apps = [
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
 
-// 프리뷰와 테두리의 치수(pt). 저장하는 사진도 같은 비율로 테두리를 두른다. 16:9는 다이내믹 아일랜드와 버튼 사이에 들어가게 조금 작다.
+// 프리뷰와 테두리의 치수(pt). 테두리는 위아래에만 있고, 저장하는 사진에도 같은 비율로 들어간다.
 const border = 32;
-const finder = (ratio) => { const [width, height] = ratio === '4:3' ? [329 * 4 / 3, 329] : [528, 297]; return { x: 352 - width / 2, y: (393 - height) / 2, width, height }; };
-const framed = (box) => ({ x: box.x - border, y: box.y - border, width: box.width + border * 2, height: box.height + border * 2 });
+const finder = (ratio) => { const height = 329, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: (393 - height) / 2, width, height }; };
+const framed = (box) => ({ ...box, y: box.y - border, height: box.height + border * 2 });
 const place = (element, box) => Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
 // 앱의 Backdrop.swift와 같은 계산. 장면에서 뽑은 색의 밝기만 바꾼다.
 const tint = (mean, brightness) => `rgb(${mean.map((v) => (v * brightness / Math.max(...mean, .01) * 255).toFixed(1)).join(' ')})`;
@@ -87,13 +87,21 @@ const tint = (mean, brightness) => `rgb(${mean.map((v) => (v * brightness / Math
 const frameColor = ({ whole }) => { const top = Math.max(...whole, .01), gray = whole.reduce((a, b) => a + b) / 3; return tint(whole.map((v) => (v + gray) / 2), .4 * (top + gray) / 2 / top); };
 const load = async (src) => { const image = new Image(); image.src = src; await image.decode(); return image; };
 
-// 저장하는 사진. 화면과 같은 테두리를 두른다.
-async function framedPhoto(src, ratio, color) {
+// 사진의 평균색. 앱과 같게 색이 진한 곳에 무게를 더 준다.
+function meanColor(image, ...crop) {
+  const canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true }); canvas.width = 32; canvas.height = 24;
+  g.imageSmoothingQuality = 'high'; g.drawImage(image, ...crop, 0, 0, 32, 24);
+  const { data } = g.getImageData(0, 0, 32, 24), sum = [0, 0, 0]; let total = 0;
+  for (let i = 0; i < data.length; i += 4) { const c = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255], weight = .05 + Math.max(...c) - Math.min(...c); total += weight; c.forEach((v, k) => { sum[k] += v * weight; }); }
+  return sum.map((v) => v / total);
+}
+// 저장하는 사진. 테두리 모양은 화면과 같고, 색은 필터를 입힌 사진에서 다시 뽑아 사진과 맞춘다.
+async function framedPhoto(src, ratio) {
   const image = await load(src), box = finder(ratio), k = 720 / box.height, canvas = document.createElement('canvas'), g = canvas.getContext('2d');
-  canvas.width = Math.round((box.width + border * 2) * k); canvas.height = Math.round((box.height + border * 2) * k); g.scale(k, k);
-  g.fillStyle = color; g.fillRect(0, 0, canvas.width, canvas.height);
-  const zoom = Math.max(box.width / image.width, box.height / image.height), w = box.width / zoom, h = box.height / zoom;
-  g.drawImage(image, (image.width - w) / 2, (image.height - h) / 2, w, h, border, border, box.width, box.height);
+  canvas.width = Math.round(box.width * k); canvas.height = Math.round((box.height + border * 2) * k); g.scale(k, k);
+  const zoom = Math.max(box.width / image.width, box.height / image.height), w = box.width / zoom, h = box.height / zoom, crop = [(image.width - w) / 2, (image.height - h) / 2, w, h];
+  g.fillStyle = frameColor({ whole: meanColor(image, ...crop) }); g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(image, ...crop, 0, border, box.width, box.height);
   return canvas.toDataURL('image/jpeg', .88);
 }
 
@@ -113,11 +121,11 @@ function drawRing(canvas, app, time) {
   g.beginPath(); g.arc(c, c, c - ring.width / 2, tail, tail + arc); g.stroke();
 }
 
-// 물방울. 앱에는 아직 없다. 처리하는 동안 테두리 오른쪽에 맺혀 있다가, 끝나는 순간 떨어져 나가 결과 버튼과 합쳐진다.
-// 테두리, 방울, 버튼을 부드러운 합집합(smin)으로 이어 액체처럼 붙고 끊어진다. 길이는 pt, 시간은 초.
-const drop = { left: 556, top: 263, width: 250, height: 130, scale: 2, x: 758, y: 333, radius: 24, rim: 28, fly: .34, settle: .5, least: .3 };
+// 물방울. 앱에는 아직 없다. 처리하는 동안 프리뷰 오른쪽에 맺혀 있다가, 끝나는 순간 떨어져 나가 결과 버튼과 합쳐진다.
+// 프리뷰, 방울, 버튼을 부드러운 합집합(smin)으로 이어 액체처럼 붙고 끊어진다. 길이는 pt, 시간은 초.
+const drop = { left: 556, top: 263, width: 250, height: 130, scale: 2, x: 758, y: 333, radius: 24, rim: 28, fly: .34, settle: .5, least: .3, strip: 80 };
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
-// 지금 방울의 위치와 모양. start: 처리 시작, done: 처리가 끝난 때(없으면 아직 처리 중), edge: 테두리 오른쪽 끝.
+// 지금 방울의 위치와 모양. start: 처리 시작, done: 처리가 끝난 때(없으면 아직 처리 중), edge: 프리뷰 오른쪽 끝.
 function dropState(job, now, edge) {
   const hang = (t) => { const s = 1 - Math.exp(-t / .4); return { x: edge + mix(-60, 36, s) + Math.sin(t * 7) * 1.3 * s, r: 10 + 8 * s }; };
   const released = job.done === undefined ? Infinity : Math.max(job.done, job.start + drop.least);
@@ -139,26 +147,31 @@ function paintDrop(canvas, state, box, tex) {
     const dx = (x - cx) / sx, dy = (y - drop.y) / sy, d = Math.hypot(dx, dy), inDrop = (d - r) * least;
     const qx = Math.abs(x - mx) - box.width / 2, qy = Math.abs(y - my) - box.height / 2, inBox = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
     const inButton = Math.hypot(x - drop.x, y - drop.y) - drop.rim;
-    const outside = clamp(1.5 + inBox * scale), soft = 44 * ease((x - edge + 16) / 16); // 테두리는 오른쪽으로만 늘어난다
+    const outside = clamp(1.5 + inBox * scale), soft = 44 * ease((x - edge + 16) / 16); // 프리뷰는 오른쪽으로만 늘어난다
     const near = soft ? clamp(.5 - smin(inBox, inDrop, soft) * scale) * clamp(.5 + (floor - y) * scale) : 0;
     const far = clamp(.5 - (pull ? smin(inButton, inDrop, pull) : Math.min(inButton, inDrop)) * scale) * Math.max(clamp(.5 + inButton * scale), clamp(.5 - inDrop * scale));
     const alpha = Math.max(near, far) * outside; if (alpha <= 0) continue;
-    // 테두리 쪽은 테두리 색이 늘어나고, 방울 안에는 찍은 사진이 비친다. 옮겨 가면서 필터 색으로 바뀐다.
+    // 프리뷰 쪽은 끝 색이 늘어나고, 방울 안에는 찍은 사진이 비친다. 옮겨 가면서 필터 색으로 바뀐다.
     const w = clamp((inBox - inDrop) / 24 + .5), a = (Math.round(clamp(dy / r * .5 + .5) * (n - 1)) * n + Math.round(clamp(dx / r * .5 + .5) * (n - 1))) * 4;
+    const b = (j * drop.strip * scale + Math.round(clamp(drop.strip - 1 - Math.max(0, x - edge) * .7, 0, drop.strip - 1) * scale)) * 4;
     const nx = dx / r, ny = dy / r, rim = clamp((d / r - .7) / .3), light = glow * w * (.4 * rim * Math.max(0, -.5 * nx - .86 * ny) + .22 * rim * Math.max(0, .5 * nx + .86 * ny) + .55 * clamp(1 - Math.hypot((nx + .34) / .2, (ny + .5) / .12)));
-    for (let c = 0; c < 3; c++) { const value = mix(tex.frame[c], mix(tex.plain[a + c], tex.film[a + c], filter), w); data[i + c] = value + (255 - value) * light; }
+    for (let c = 0; c < 3; c++) { const value = mix(tex.strip[b + c], mix(tex.plain[a + c], tex.film[a + c], filter), w); data[i + c] = value + (255 - value) * light; }
     data[i + 3] = alpha * 255;
   }
   g.putImageData(out, 0, 0);
 }
-async function dropTextures(plain, graded, color) {
+async function dropTextures(plain, graded, color, box) {
   const size = 48 * drop.scale, canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true }); canvas.width = canvas.height = size;
   const read = (image) => {
     const zoom = size / Math.min(image.width, image.height), w = image.width * zoom, h = image.height * zoom;
     g.drawImage(image, (size - w) / 2, (size - h) / 2, w, h); return g.getImageData(0, 0, size, size).data;
   };
   const [a, b] = await Promise.all([load(plain), load(graded)]), tex = { size, plain: read(a), film: read(b) };
-  g.fillStyle = color; g.fillRect(0, 0, size, size); return { ...tex, frame: g.getImageData(0, 0, 1, 1).data };
+  // 프리뷰 오른쪽 끝 80pt와 아래 테두리. 방울과 이어진 부분을 이 색으로 칠한다.
+  const { scale, strip, height, top } = drop, zoom = Math.max(box.width / a.width, box.height / a.height), w = a.width * zoom, h = a.height * zoom;
+  canvas.width = strip * scale; canvas.height = height * scale; g.scale(scale, scale); g.fillStyle = color; g.fillRect(0, 0, strip, height);
+  g.beginPath(); g.rect(0, box.y - top, strip, box.height); g.clip(); g.drawImage(a, strip - (box.width + w) / 2, box.y - top + (box.height - h) / 2, w, h);
+  return { ...tex, strip: g.getImageData(0, 0, canvas.width, canvas.height).data };
 }
 
 let app = 0, photo = 0, seconds = 1;
@@ -208,8 +221,8 @@ const updates = apps.map((app) => {
     requestAnimationFrame(drip);
   };
   const develop = async ({ graded, plain, ratio }) => {
-    const box = framed(finder(ratio)), color = frameColor(plain), start = performance.now() / 1000, wait = seconds;
-    const [tex, saved] = await Promise.all([dropTextures(plain.src, graded, color), framedPhoto(graded, ratio, color)]);
+    const area = finder(ratio), box = framed(area), color = frameColor(plain), start = performance.now() / 1000, wait = seconds;
+    const [tex, saved] = await Promise.all([dropTextures(plain.src, graded, color, area), framedPhoto(graded, ratio)]);
     const job = { graded, saved, box, start, tex };
     setTimeout(() => { job.done = performance.now() / 1000; }, Math.max(0, start + wait - performance.now() / 1000) * 1000);
     if (jobs.push(job) === 1) drip();
