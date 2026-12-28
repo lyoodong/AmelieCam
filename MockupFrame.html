@@ -17,7 +17,7 @@ h1 { margin: 0; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
 .picker .on { background: #151617; color: #fff; }
 main { display: grid; justify-content: center; padding: 0 16px 64px; }
 
-/* 배경은 프레임 양옆에서 가장 밝고 화면 양 끝으로 갈수록 어두워진다. --left와 --right는 프레임의 양 끝이다. */
+/* 배경은 프리뷰 양옆에서 가장 밝고 화면 양 끝으로 갈수록 어두워진다. 위아래 여백에도 보인다. --left와 --right는 프리뷰의 양 끝이다. */
 @property --left { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --right { syntax: '<length>'; inherits: true; initial-value: 852px; }
 /* 화면: 아이폰 15를 가로로 든 852×393. 위쪽(다이내믹 아일랜드)이 왼쪽이다. 홈 막대는 숨긴다. */
@@ -25,11 +25,7 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .phone[hidden] { display: none; }
 .phone > * { position: absolute; }
 .island { left: 11px; top: 133.5px; width: 37px; height: 126px; border-radius: 19px; background: #000; }
-/* 필름 액자의 바탕. 액자 바깥은 장면 색 배경이다. */
-.frame { background: #000; transition: left .25s, top .25s, width .25s, height .25s; }
-/* 사진 위에 얹는 액자. 옆선 4pt와 고르지 않은 안쪽 선을 그린다. */
-.edge { pointer-events: none; transition: left .25s, top .25s, width .25s, height .25s; }
-.shot { overflow: hidden; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
+.shot { overflow: hidden; border-radius: 12px; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity .12s; }
 .busy .shot img { opacity: .35; }
 .lines { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent calc(33.33% - .5px), #fff7 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #fff7 0 calc(66.66% + .5px), transparent 0), linear-gradient(transparent calc(33.33% - .5px), #fff7 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #fff7 0 calc(66.66% + .5px), transparent 0); }
@@ -58,11 +54,11 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .list { position: absolute; inset: 44px 59px 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 145px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 145px; object-fit: cover; }
 .large { position: absolute; inset: 44px 59px 21px; } .large img { width: 100%; height: 100%; object-fit: contain; }
 .one .list, .one .close, .one b, .result:not(.one) .back, .result:not(.one) .large { display: none; }
-@media (prefers-reduced-motion: reduce) { .phone, .frame, .edge, .shot, .dialog, .dialog div { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .phone, .shot, .dialog, .dialog div { transition: none; } }
 </style>
 </head>
 <body>
-<div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준입니다. 촬영하면 필름 액자까지 함께 저장되고, 오른쪽 아래 버튼에서 결과를 볼 수 있습니다.</p><div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
+<div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준입니다. 촬영한 결과는 오른쪽 아래 버튼에서 볼 수 있습니다.</p><div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
 <main></main>
 <script>
 // 사진: Wilfredo Rodríguez, Hong Kong night street 2, CC0 (위키미디어 공용). plain은 필터 없는 원본, 나머지는 앱 필터를 버전 순서대로 입힌 것
@@ -72,18 +68,15 @@ const PHOTOS = [{"name": "밤거리", "plain": {"src": "data:image/jpeg;base64,/
 <script src="MockupFrame.photos.js"></script>
 <script>
 const apps = [
-  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435', notches: 3 },
-  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539', notches: 2 },
-  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c', notches: 4 },
+  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435' },
+  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539' },
+  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c' },
 ];
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
 
-// 필름 액자. 위아래 여백 32를 그대로 띠로 쓰고 양옆에 4pt 선을 두른다.
-const frame = { bar: 32, line: 4 };
-// 프리뷰의 자리(pt)
-const finder = (ratio) => { const height = 393 - frame.bar * 2, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: frame.bar, width, height }; };
-const outer = (box) => ({ x: box.x - frame.line, y: box.y - frame.bar, width: box.width + frame.line * 2, height: box.height + frame.bar * 2 });
+// 프리뷰의 자리(pt). 위아래 여백은 32다.
+const finder = (ratio) => { const height = 393 - 32 * 2, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: 32, width, height }; };
 const place = (element, box) => Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
 // 배경색. 장면에서 뽑은 색과 회색을 반씩 섞고 밝기를 맞춘다.
 const backdrop = ({ whole }, brightness) => {
@@ -94,32 +87,11 @@ const load = async (src) => { const image = new Image(); image.src = src; await 
 
 // 사진을 프리뷰 비율로 자르는 자리: [x, y, 폭, 높이]
 const cover = (image, box) => { const zoom = Math.max(box.width / image.width, box.height / image.height), w = box.width / zoom, h = box.height / zoom; return [(image.width - w) / 2, (image.height - h) / 2, w, h]; };
-// 필름 액자. 앱의 film_engine.c와 같은 치수로 그린다. g의 원점은 사진의 왼쪽 위이고 단위는 pt다.
-// 위쪽 안쪽 선은 [사진 폭에서의 자리(0~1), 사진을 덮는 깊이]. 글씨는 한 줄이 5비트인 점 글자다.
-const edge = [[0, 1.3], [.066, 2.2], [.129, 3], [.205, 3.6], [.3, 3.9], [.775, 4], [.788, .9], [.884, .9], [.897, 3.8], [.944, 3.8], [.957, .9], [1, .9]];
-const glyphs = { B: [30, 17, 17, 30, 17, 17, 30], D: [30, 17, 17, 17, 17, 17, 30], N: [17, 25, 21, 19, 17, 17, 17], M: [17, 27, 21, 21, 17, 17, 17], T: [31, 4, 4, 4, 4, 4, 4], O: [14, 17, 17, 17, 17, 17, 14], G: [14, 17, 16, 23, 17, 17, 14], R: [30, 17, 17, 30, 20, 18, 17], P: [30, 17, 17, 30, 16, 16, 16], Y: [17, 17, 10, 4, 4, 4, 4], '&': [12, 18, 20, 8, 21, 18, 13] };
-function drawFilm(g, box, app) {
-  const { width: w, height: h } = box, side = frame.line, { bar } = frame, amber = '#e8932a';
-  g.beginPath(); g.rect(-side - 1, -bar - 1, w + side * 2 + 2, h + bar * 2 + 2);
-  g.moveTo(0, 5.8); g.arc(4.5, 5.8, 4.5, Math.PI, Math.PI * 1.5); // 왼쪽 위 모서리
-  for (const [x, y] of edge.slice(1, -1)) g.lineTo(w * x, y);
-  g.arc(w - 2, 2.9, 2, -Math.PI / 2, 0);
-  for (let i = 0; i < app.notches; i++) { const y = h * .13 + i * 13; g.lineTo(w, y - 1.7); g.arc(w, y, 1.7, -Math.PI / 2, Math.PI / 2, true); }
-  g.arc(w - 1.5, h - 1.5, 1.5, 0, Math.PI / 2); g.arc(1.5, h - 1.5, 1.5, Math.PI / 2, Math.PI); g.closePath();
-  g.fillStyle = '#000'; g.fill('evenodd');
-  g.fillStyle = '#ffffff1c'; g.fillRect(-side, -17.9, w + side * 2, .6); // 필름 가장자리의 희미한 선
-  g.fillStyle = amber; for (const x of [.03, .036, .042, .072, .1]) g.fillRect(w * x, -19.5, 1.2, 3.6);
-  const cell = .6; g.save(); g.translate(w - 5.5 + cell * 3.5, h * .5); g.rotate(Math.PI / 2); g.globalAlpha = .9; g.beginPath();
-  [...`BDNM  ${app.name.replace('&amp;', '&')}`].forEach((letter, n) => glyphs[letter]?.forEach((bits, y) => { for (let x = 0; x < 5; x++) if (bits >> (4 - x) & 1) { g.moveTo((n * 8 + x + 1) * cell, (y + .5) * cell); g.rect((n * 8 + x) * cell, y * cell, cell, cell); } }));
-  g.fill(); g.restore();
-}
-
-// 저장하는 사진. 화면과 같은 프레임을 두른다.
-async function framedPhoto(src, ratio, app) {
-  const image = await load(src), box = finder(ratio), all = outer(box), k = 720 / box.height, canvas = document.createElement('canvas'), g = canvas.getContext('2d');
-  canvas.width = Math.round(all.width * k); canvas.height = Math.round(all.height * k); g.fillRect(0, 0, canvas.width, canvas.height);
-  g.scale(k, k); g.translate(box.x - all.x, box.y - all.y); g.drawImage(image, ...cover(image, box), 0, 0, box.width, box.height);
-  drawFilm(g, box, app);
+// 저장하는 사진. 테두리 없이 화면과 같은 비율로 자른다.
+async function croppedPhoto(src, ratio) {
+  const image = await load(src), box = finder(ratio), canvas = document.createElement('canvas');
+  canvas.height = 720; canvas.width = Math.round(720 * box.width / box.height);
+  canvas.getContext('2d').drawImage(image, ...cover(image, box), 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', .92);
 }
 
@@ -143,8 +115,8 @@ let app = 0, photo = 0, seconds = 1;
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="phone" id="${id}">
-  <div class="frame"></div><div class="island"></div>
-  <div class="shot"><img alt=""><div class="lines"></div></div><canvas class="edge"></canvas>
+  <div class="island"></div>
+  <div class="shot"><img alt=""><div class="lines"></div></div>
   <div class="pill">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span>${r}</span></button>`).join('')}</div>
   <button class="ring" style="${at(730, 32, 56)}" data-act="grid" aria-label="격자"><span>${gridIcon}</span></button>
   <button class="ring shutter" style="${at(714, 152.5, 88)}" data-act="shoot" aria-label="촬영"><span></span></button>
@@ -158,17 +130,10 @@ const updates = apps.map((app) => {
   const phone = document.getElementById(app.id), find = (selector) => phone.querySelector(selector), all = (selector) => [...phone.querySelectorAll(selector)];
   const shot = find('.shot'), album = find('.album'), result = find('.result'), versionButton = find('.version');
   let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, spin = 0, working = 0, stop = 0;
-  const drawEdge = (box) => {
-    const canvas = find('.edge'), g = canvas.getContext('2d'), all = outer(box), scale = 3;
-    place(canvas, all);
-    if (canvas.photoWidth === box.width) return;
-    canvas.photoWidth = box.width; canvas.width = Math.round(all.width * scale); canvas.height = Math.round(all.height * scale);
-    g.scale(scale, scale); g.translate(box.x - all.x, box.y - all.y); drawFilm(g, box, app);
-  };
   const update = () => {
     const box = finder(ratio), { plain } = PHOTOS[photo];
-    place(shot, box); place(find('.frame'), outer(box)); drawEdge(box);
-    const edges = outer(box); Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${edges.x}px`, right: `${edges.x + edges.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
+    place(shot, box);
+    Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${box.x}px`, right: `${box.x + box.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
     if (shot.firstChild.src !== plain.src) shot.firstChild.src = plain.src;
     phone.classList.toggle('grid', grid);
     all('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
@@ -186,7 +151,7 @@ const updates = apps.map((app) => {
     spin = done ? 0 : requestAnimationFrame(tick);
   };
   const develop = async (picture) => {
-    const [saved] = await Promise.all([framedPhoto(picture.graded, picture.ratio, app), new Promise((next) => setTimeout(next, seconds * 1000))]);
+    const [saved] = await Promise.all([croppedPhoto(picture.graded, picture.ratio), new Promise((next) => setTimeout(next, seconds * 1000))]);
     finish({ ...picture, saved });
     const now = performance.now();
     if (!--working) stop = started + Math.ceil((now - started) / ringLength) * ringLength;
