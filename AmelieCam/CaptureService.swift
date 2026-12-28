@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import CoreImage
 
@@ -52,6 +53,9 @@ final class CaptureService: NSObject, @unchecked Sendable {
                 : AVCapturePhotoSettings()
             settings.photoQualityPrioritization = .speed // 다중 프레임 합성·강한 샤프닝 최소화
             settings.flashMode = .off
+            if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
+                settings.isShutterSoundSuppressionEnabled = true // 지원하지 않는 기기에서 켜면 앱이 종료된다
+            }
             photoOutput.capturePhoto(with: settings, delegate: self)
         }
     }
@@ -146,6 +150,23 @@ extension CaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
 }
 
 extension CaptureService: AVCapturePhotoCaptureDelegate {
+    func photoOutput(_ output: AVCapturePhotoOutput,
+                     willCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+        muteShutter()
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput,
+                     didCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+        muteShutter()
+    }
+
+    /// 한국과 일본 아이폰은 셔터음 끄기 기능이 막혀 있어, 재생되기 직전의 시스템 셔터음을 해제한다.
+    /// 애플이 문서로 약속한 방법은 아니라서 iOS가 바뀌면 소리가 다시 날 수 있다.
+    private func muteShutter() {
+        if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported { return }
+        AudioServicesDisposeSystemSoundID(1108)
+    }
+
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         if let error {
             onPhoto?(.failure(error), pendingShot)
