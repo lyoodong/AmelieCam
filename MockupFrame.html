@@ -42,6 +42,7 @@ article h2 { margin: 20px 0 0; font-size: 22px; line-height: 1.3; text-align: ce
 /* 프리뷰 양 끝을 아래 버튼(좌우 32)과 한 줄로 맞춘다. 두 비율의 폭이 같다. */
 .shot { border-radius: 12px; }
 .shutter canvas { position: absolute; inset: 0; width: 88px; height: 88px; pointer-events: none; }
+.drop { left: 0; top: 556px; width: 130px; height: 250px; pointer-events: none; }
 .version { left: 305px; top: 818px; width: 56px; height: 34px; }
 .version span { display: block; width: 44px; margin: 0 auto 14px; border-radius: 10px; background: #ffffff1f; color: #fff9; font-size: 11px; font-weight: 600; line-height: 20px; }
 /* 버전 선택 창. 실제 모양은 iOS가 정한다. */
@@ -67,7 +68,7 @@ article h2 { margin: 20px 0 0; font-size: 22px; line-height: 1.3; text-align: ce
 </style>
 </head>
 <body>
-<header><h1>BDNM 목업 프레임</h1><p>프리뷰에는 필터가 없습니다. 촬영한 다음 왼쪽 아래 사진을 눌러 결과를 보세요.</p><div class="picker" id="photos" role="group" aria-label="사진"></div></header>
+<header><h1>BDNM 목업 프레임</h1><p>프리뷰에는 필터가 없습니다. 촬영하면 처리하는 동안 물방울이 맺히고, 끝나는 순간 결과 버튼으로 떨어집니다.</p><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></header>
 <main></main>
 <script>
 // 사진: Wilfredo Rodríguez, Hong Kong night street 2, CC0 (위키미디어 공용). plain은 필터 없는 원본, 나머지는 앱 필터를 버전 순서대로 입힌 것
@@ -103,6 +104,60 @@ function drawRing(canvas, app, time) {
 const backdrop = (mean, brightness) => `rgb(${mean.map((v) => (v * brightness / Math.max(...mean, .01) * 255).toFixed(1)).join(' ')})`;
 let photo = 0;
 
+// 물방울. 앱에는 아직 없다. 처리하는 동안 프리뷰 아래에 맺혀 있다가, 끝나는 순간 떨어져 결과 버튼과 합쳐진다.
+// 프리뷰, 방울, 버튼을 부드러운 합집합(smin)으로 이어 액체처럼 붙고 끊어진다. 길이는 pt, 시간은 초.
+const drop = { left: 0, top: 556, width: 130, height: 250, scale: 2, x: 60, y: 758, radius: 24, rim: 28, fall: .34, settle: .5, least: .3 };
+const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
+const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
+const finderBox = (ratio) => { const width = 393 - 32 * 2, height = width * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 32, y: (59 + 656 - 12 - height) / 2, width, height }; };
+
+/// 지금 방울의 위치와 모양. start: 처리 시작, done: 처리가 끝난 때(없으면 아직 처리 중).
+function dropState(job, now, bottom) {
+  const hang = (t) => { const s = 1 - Math.exp(-t / .4); return { y: bottom + mix(-60, 36, s) + Math.sin(t * 7) * 1.3 * s, r: 10 + 8 * s }; };
+  const released = job.done === undefined ? Infinity : Math.max(job.done, job.start + drop.least);
+  if (now < released) return { ...hang(now - job.start), sx: 1, sy: 1, film: 0, glow: 1, bounce: 0 };
+  const from = hang(released - job.start), p = (now - released) / drop.fall;
+  if (p < 1) { const sy = 1 + .3 * p; return { y: mix(from.y, drop.y, p * p), r: mix(from.r, drop.radius, p), sx: 1 / Math.sqrt(sy), sy, film: clamp(p * 1.6 - .5), glow: 1, bounce: 0 }; }
+  const q = now - released - drop.fall, wave = Math.exp(-q * 8) * Math.cos(q * 22);
+  return { y: drop.y + 5 * Math.exp(-q * 9) * Math.sin(q * 22), r: drop.radius, sx: 1 + .15 * wave, sy: 1 - .15 * wave, film: 1, glow: clamp(1 - q * 4), bounce: .12 * Math.exp(-q * 8) * Math.sin(q * 20), ended: q > drop.settle };
+}
+function paintDrop(canvas, state, box, tex) {
+  const { scale, left, top } = drop, W = drop.width * scale, H = drop.height * scale, g = canvas.getContext('2d');
+  if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
+  if (!state) return g.clearRect(0, 0, W, H);
+  const out = g.createImageData(W, H), data = out.data, { y: cy, r, sx, sy, film, glow } = state, least = Math.min(sx, sy);
+  const bottom = box.y + box.height, mx = box.x + box.width / 2, my = box.y + box.height / 2, hx = box.width / 2 - 12, hy = box.height / 2 - 12;
+  const pull = 20 * clamp((Math.abs(cy - drop.y) - 4) / 40); // 버튼 안에 들어오면 테두리로 번지지 않는다
+  for (let j = 0, i = 0; j < H; j++) for (let k = 0; k < W; k++, i += 4) {
+    const x = left + (k + .5) / scale, y = top + (j + .5) / scale;
+    const dx = (x - drop.x) / sx, dy = (y - cy) / sy, d = Math.hypot(dx, dy), inDrop = (d - r) * least;
+    const qx = Math.abs(x - mx) - hx, qy = Math.abs(y - my) - hy, inBox = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 12;
+    const inButton = Math.hypot(x - drop.x, y - drop.y) - drop.rim;
+    const outside = clamp(1.5 + inBox * scale), soft = 44 * ease((y - bottom + 16) / 16); // 프리뷰는 아래로만 늘어난다
+    const upper = soft ? clamp(.5 - smin(inBox, inDrop, soft) * scale) : 0;
+    const lower = clamp(.5 - (pull ? smin(inButton, inDrop, pull) : Math.min(inButton, inDrop)) * scale) * Math.max(clamp(.5 + inButton * scale), clamp(.5 - inDrop * scale));
+    const alpha = Math.max(upper, lower) * outside; if (alpha <= 0) continue;
+    // 프리뷰 쪽은 아래 끝 색이 늘어나고, 방울 안에는 찍은 사진이 비친다. 떨어지면서 필터 색으로 바뀐다.
+    const w = clamp((inBox - inDrop) / 24 + .5), n = tex.size, u = Math.round(clamp(dx / r * .5 + .5) * (n - 1)), v = Math.round(clamp(dy / r * .5 + .5) * (n - 1)), a = (v * n + u) * 4;
+    const b = (Math.round(clamp(79 - Math.max(0, y - bottom) * .7, 0, 79) * scale) * W + Math.round(clamp(x, 34, 129) * scale)) * 4;
+    const nx = dx / r, ny = dy / r, edge = clamp((d / r - .7) / .3), light = glow * w * (.4 * edge * Math.max(0, -.5 * nx - .86 * ny) + .22 * edge * Math.max(0, .5 * nx + .86 * ny) + .55 * clamp(1 - Math.hypot((nx + .34) / .2, (ny + .5) / .12)));
+    for (let c = 0; c < 3; c++) { const value = mix(tex.strip[b + c], mix(tex.plain[a + c], tex.film[a + c], film), w); data[i + c] = value + (255 - value) * light; }
+    data[i + 3] = alpha * 255;
+  }
+  g.putImageData(out, 0, 0);
+}
+async function dropTextures(plain, film, box) {
+  const [a, b] = await Promise.all([plain, film].map(async (src) => { const image = new Image(); image.src = src; await image.decode(); return image; }));
+  const draw = (image, w, h, x, y, width, height, scale) => {
+    const canvas = document.createElement('canvas'); canvas.width = w * scale; canvas.height = h * scale;
+    const g = canvas.getContext('2d'), zoom = Math.max(width / image.width, height / image.height) * scale, iw = image.width * zoom, ih = image.height * zoom;
+    g.drawImage(image, (x + width / 2) * scale - iw / 2, (y + height / 2) * scale - ih / 2, iw, ih);
+    return g.getImageData(0, 0, canvas.width, canvas.height).data;
+  };
+  return { size: 96, plain: draw(a, 48, 48, 0, 0, 48, 48, 2), film: draw(b, 48, 48, 0, 0, 48, 48, 2), strip: draw(a, drop.width, 80.5, box.x, box.y - (box.y + box.height - 80), box.width, box.height, drop.scale) };
+}
+let seconds = 1;
+
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id, name }) => {
@@ -112,6 +167,7 @@ document.querySelector('main').innerHTML = apps.map(({ id, name }) => {
     <button class="ring" style="${at(32, 730, 56)}" data-act="album" aria-label="찍은 사진 보기" disabled><span class="album"></span></button>
     <button class="ring shutter" style="${at(152.5, 714, 88)};padding:7px" data-act="shoot" aria-label="촬영"><span style="background:#fff"></span><canvas></canvas></button>
     <button class="ring" style="${at(305, 730, 56)}" data-act="grid" aria-label="격자"><span style="background:#ffffff2e">${gridIcon}</span></button>
+    <canvas class="drop"></canvas>
     <button class="version" data-act="versions"><span></span></button>
     <div class="dialog"><div role="dialog" aria-label="필름 버전"><p>필름 버전</p>${PHOTOS[0][id].map((_, i) => `<button data-v="${i}"></button>`).join('')}</div><div><button class="cancel">취소</button></div></div>
     <div class="result"><header><button class="back">‹ 찍은 사진</button><b>찍은 사진</b><button class="close">닫기</button></header><div class="list"></div><div class="large"><img alt="찍은 사진"></div></div>
@@ -120,12 +176,12 @@ document.querySelector('main').innerHTML = apps.map(({ id, name }) => {
 
 const shows = [];
 for (const app of apps) {
-  const phone = document.getElementById(app.id), shot = phone.querySelector('.shot'), canvas = phone.querySelector('canvas'), album = phone.querySelector('.album');
+  const phone = document.getElementById(app.id), shot = phone.querySelector('.shot'), canvas = phone.querySelector('.shutter canvas'), dropCanvas = phone.querySelector('.drop'), jobs = [], album = phone.querySelector('.album');
   const preview = shot.querySelector('img'), versionButton = phone.querySelector('.version'), result = phone.querySelector('.result'), taken = [];
   let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, frame = 0;
   const update = () => {
-    const width = 393 - 32 * 2, height = width * (ratio === '4:3' ? 4 / 3 : 16 / 9), { plain } = PHOTOS[photo];
-    Object.assign(shot.style, { left: '32px', top: `${(59 + 656 - 12 - height) / 2}px`, width: `${width}px`, height: `${height}px` });
+    const { x, y, width, height } = finderBox(ratio), { plain } = PHOTOS[photo];
+    Object.assign(shot.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
     phone.style.setProperty('--top', backdrop(plain.upper, .16)); phone.style.setProperty('--bottom', backdrop(plain.whole, .04));
     phone.classList.toggle('grid', grid);
     phone.querySelectorAll('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
@@ -141,6 +197,24 @@ for (const app of apps) {
   const tick = (now) => {
     const time = now - started; drawRing(canvas, app, time);
     frame = time < ringLength ? requestAnimationFrame(tick) : 0;
+  };
+  // 사진이 겹치면 앞의 방울이 떨어진 뒤 다음 방울이 맺힌다.
+  const drip = () => {
+    const job = jobs[0], now = performance.now() / 1000, state = dropState(job, now, job.box.y + job.box.height);
+    album.parentElement.style.transform = state.bounce ? `scale(${1 + state.bounce})` : '';
+    if (state.film === 1 && !job.shown) { job.shown = true; finish(job.picture); }
+    if (state.ended) {
+      jobs.shift(); paintDrop(dropCanvas); album.parentElement.style.transform = '';
+      if (!jobs.length) return;
+      jobs[0].start = now;
+    } else paintDrop(dropCanvas, state, job.box, job.tex);
+    requestAnimationFrame(drip);
+  };
+  const develop = async (picture, plain) => {
+    const box = finderBox(picture.name), start = performance.now() / 1000, wait = seconds;
+    const job = { picture, box, start, tex: await dropTextures(plain, picture.src, box) };
+    setTimeout(() => { job.done = performance.now() / 1000; }, Math.max(0, start + wait - performance.now() / 1000) * 1000);
+    if (jobs.push(job) === 1) drip();
   };
   phone.addEventListener('click', (event) => {
     const button = event.target.closest('button'), act = button?.dataset.act;
@@ -168,19 +242,23 @@ for (const app of apps) {
     if (act === 'album') { shot.querySelector('.focus')?.remove(); result.classList.remove('one'); phone.classList.add('reviewing'); }
     if (act === 'versions') phone.classList.add('choosing');
     if (act === 'shoot' && !phone.classList.contains('busy')) {
-      const picture = { src: PHOTOS[photo][app.id][version], ratio: ratio === '4:3' ? '3 / 4' : '9 / 16' };
-      phone.classList.add('busy'); setTimeout(() => { phone.classList.remove('busy'); finish(picture); }, 350);
+      const picture = { src: PHOTOS[photo][app.id][version], ratio: ratio === '4:3' ? '3 / 4' : '9 / 16', name: ratio }, plain = PHOTOS[photo].plain.src;
+      phone.classList.add('busy'); setTimeout(() => { phone.classList.remove('busy'); develop(picture, plain); }, 350);
       cancelAnimationFrame(frame); started = performance.now(); frame = requestAnimationFrame(tick);
     }
     update();
   });
   shows.push(show); show();
 }
-const box = document.getElementById('photos');
-box.innerHTML = PHOTOS.map((p) => `<button>${p.name}</button>`).join('');
-const mark = () => [...box.children].forEach((b, i) => { b.classList.toggle('on', i === photo); b.setAttribute('aria-pressed', i === photo); });
-box.addEventListener('click', (event) => { const i = [...box.children].indexOf(event.target); if (i < 0) return; photo = i; mark(); shows.forEach((show) => show()); });
-mark();
+const picker = (id, names, get, set) => {
+  const box = document.getElementById(id), mark = () => [...box.children].forEach((b, i) => { b.classList.toggle('on', i === get()); b.setAttribute('aria-pressed', i === get()); });
+  box.innerHTML = names.map((name) => `<button>${name}</button>`).join('');
+  box.addEventListener('click', (event) => { const i = [...box.children].indexOf(event.target); if (i >= 0) { set(i); mark(); } });
+  mark();
+};
+const times = [.5, 1, 2];
+picker('photos', PHOTOS.map((p) => p.name), () => photo, (i) => { photo = i; shows.forEach((show) => show()); });
+picker('times', times.map((t) => `처리 ${t}초`), () => times.indexOf(seconds), (i) => { seconds = times[i]; });
 const fit = () => document.documentElement.style.setProperty('--fit', Math.min(1, (document.documentElement.clientWidth - 48) / 393));
 addEventListener('resize', fit); fit();
 </script>
