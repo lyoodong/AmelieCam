@@ -17,6 +17,7 @@ struct CameraLayout {
     let shutter: CGPoint
     let album: CGPoint
     let version: CGPoint
+    let motion: CGPoint
     /// 물방울이 지나가는 영역.
     let dropArea: CGRect
 
@@ -35,6 +36,7 @@ struct CameraLayout {
         shutter = CGPoint(x: column, y: middle)
         album = CGPoint(x: column, y: size.height - 60)
         version = CGPoint(x: size.width - 34, y: 60)
+        motion = CGPoint(x: size.width - 34, y: 104)
         let start = CGPoint(x: (photo.maxX - 4).rounded(.down), y: (photo.maxY - 106).rounded(.down))
         dropArea = CGRect(x: start.x, y: start.y, width: column + 48 - start.x, height: size.height - start.y)
     }

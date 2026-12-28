@@ -26,13 +26,18 @@ struct CameraScreen: View {
                         .position(x: layout.frame.midX, y: layout.frame.midY)
                         .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
                     viewfinder(layout)
+                    DropTarget(drops: model.drops, layout: layout) {
+                        WindTarget(film: model.film) { albumButton }
+                    }
+                    .position(layout.album)
+                    // 옮겨 가는 사진은 찍은 사진 버튼 위, 나머지 버튼 아래로 지나간다.
+                    FilmWindView(film: model.film, layout: layout)
                     ratioPicker.position(layout.ratioPicker)
                     gridToggle.position(layout.grid)
                     shutter.position(layout.shutter)
-                    DropTarget(drops: model.drops, layout: layout) { albumButton }
-                        .position(layout.album)
                     PhotoDropView(drops: model.drops, layout: layout)
                     versionButton.position(layout.version)
+                    motionButton.position(layout.motion)
                 }
             }
             .ignoresSafeArea()
@@ -59,13 +64,7 @@ struct CameraScreen: View {
     /// 임시: 필름 버전을 고르는 버튼. 배치를 건드리지 않게 격자 버튼 옆 구석에 둔다.
     private var versionButton: some View {
         Button { showsVersions = true } label: {
-            Text("V\(model.shot.version + 1)")
-                .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.6))
-                .frame(width: 44, height: 20)
-                .background(controlRim, in: Capsule())
-                .frame(width: 56, height: 44)
-                .contentShape(Rectangle())
+            cornerLabel("V\(model.shot.version + 1)")
         }
         .disabled(model.status != .ready)
         .accessibilityLabel("필름 버전 \(model.shot.version + 1)")
@@ -79,6 +78,29 @@ struct CameraScreen: View {
         }
     }
 
+    /// 임시: 촬영한 사진이 버튼으로 가는 동작을 고르는 버튼. 누를 때마다 물방울과 필름 감기가 바뀐다.
+    private var motionButton: some View {
+        Button { model.switchMotion() } label: {
+            cornerLabel(model.shot.motion.name)
+        }
+        .disabled(model.status != .ready)
+        .accessibilityLabel("촬영 후 동작")
+        .accessibilityValue(model.shot.motion.name)
+    }
+
+    /// 구석에 두는 임시 버튼의 모양.
+    private func cornerLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption2.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.6))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: 44, height: 20)
+            .background(controlRim, in: Capsule())
+            .frame(width: 56, height: 44)
+            .contentShape(Rectangle())
+    }
+
     private var ratioPicker: some View {
         CapsulePicker(options: FrameRatio.allCases, selection: model.shot.ratio,
                       title: { $0.rawValue }, label: { "비율 \($0.rawValue)" },
@@ -87,43 +109,45 @@ struct CameraScreen: View {
     }
 
     private func viewfinder(_ layout: CameraLayout) -> some View {
-        PreviewContainer(view: model.preview)
-            .opacity(model.isBusy ? 0.35 : 1)
-            .animation(.easeOut(duration: 0.12), value: model.isBusy)
-            .overlay {
-                if showsGrid, model.status == .ready {
-                    ThirdsGrid()
-                        .stroke(.white.opacity(0.4), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay { EdgeFade(depth: layout.soft) }
-            .overlay { statusOverlay }
-            .overlay {
-                if let focusMark {
-                    GeometryReader { area in
-                        FocusBox()
-                            .id(focusID) // 다시 누르면 애니메이션도 처음부터
-                            .position(FocusBox.center(for: focusMark, in: area.size))
+        WindGate(film: model.film, width: layout.frame.width) {
+            PreviewContainer(view: model.preview)
+                .opacity(model.isBusy ? 0.35 : 1)
+                .animation(.easeOut(duration: 0.12), value: model.isBusy)
+                .overlay {
+                    if showsGrid, model.status == .ready {
+                        ThirdsGrid()
+                            .stroke(.white.opacity(0.4), lineWidth: 0.5)
+                            .allowsHitTesting(false)
                     }
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
                 }
+        }
+        .overlay { EdgeFade(depth: layout.soft) }
+        .overlay { statusOverlay }
+        .overlay {
+            if let focusMark {
+                GeometryReader { area in
+                    FocusBox()
+                        .id(focusID) // 다시 누르면 애니메이션도 처음부터
+                        .position(FocusBox.center(for: focusMark, in: area.size))
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
             }
-            .frame(width: layout.photo.width, height: layout.photo.height)
-            .clipped()
-            .contentShape(Rectangle())
-            .onTapGesture { location in
-                guard model.focus(at: location) else { return }
-                focusMark = location
-                focusID += 1
-            }
-            .task(id: focusID) {
-                guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
-                withAnimation(.easeOut(duration: 0.2)) { focusMark = nil }
-            }
-            .position(x: layout.photo.midX, y: layout.photo.midY)
-            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+        }
+        .frame(width: layout.photo.width, height: layout.photo.height)
+        .clipped()
+        .contentShape(Rectangle())
+        .onTapGesture { location in
+            guard model.focus(at: location) else { return }
+            focusMark = location
+            focusID += 1
+        }
+        .task(id: focusID) {
+            guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
+            withAnimation(.easeOut(duration: 0.2)) { focusMark = nil }
+        }
+        .position(x: layout.photo.midX, y: layout.photo.midY)
+        .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
     }
 
     @ViewBuilder
@@ -158,10 +182,13 @@ struct CameraScreen: View {
             showsAlbum = true
         } label: {
             RoundControl(size: 56) {
-                if let thumbnail = model.thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill().scaleEffect(CameraLayout.unframed)
-                } else {
-                    Color.white.opacity(0.18)
+                ZStack {
+                    if let thumbnail = model.thumbnail {
+                        Image(uiImage: thumbnail).resizable().scaledToFill().scaleEffect(CameraLayout.unframed)
+                    } else {
+                        Color.white.opacity(0.18)
+                    }
+                    DevelopingPhoto(film: model.film)
                 }
             }
             .modifier(Upright(angle: model.iconAngle))
@@ -328,7 +355,7 @@ private struct FocusBox: View {
 }
 
 /// 프리뷰의 위아래 끝이 검은 프레임으로 부드럽게 사라지게 한다. 저장하는 사진도 같다.
-private struct EdgeFade: View {
+struct EdgeFade: View {
     let depth: CGFloat
 
     private static let stops = (0...8).map { step -> Gradient.Stop in

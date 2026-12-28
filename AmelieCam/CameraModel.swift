@@ -17,11 +17,13 @@ final class CameraModel: ObservableObject {
 
     /// 버전이 늘어나면 키가 바뀌어 새 버전부터 보여 준다.
     private static let versionKey = "versionOf\(Film.luts.count)"
+    private static let motionKey = "shotMotion"
     private nonisolated static let thumbnailEdge = 320
 
     let preview: PreviewView
     let backdrop = Backdrop()
     let drops = PhotoDrops()
+    let film = FilmRolls()
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
     private let previewRatio: PreviewRatio
@@ -40,6 +42,9 @@ final class CameraModel: ObservableObject {
         var shot = ShotSettings()
         if let saved = UserDefaults.standard.object(forKey: Self.versionKey) as? Int, Film.luts.indices.contains(saved) {
             shot.version = saved
+        }
+        if let saved = UserDefaults.standard.string(forKey: Self.motionKey), let motion = ShotMotion(rawValue: saved) {
+            shot.motion = motion
         }
         self.shot = shot
         let previewRatio = PreviewRatio(shot.ratio)
@@ -64,15 +69,23 @@ final class CameraModel: ObservableObject {
         }
         let photoQueue = self.photoQueue
         service.onPhoto = { [weak self] result, shot in
-            photoQueue.async {
-                let id = UUID()
-                if case .success = result, let still = shot.still, let images = DropImages(still: still) {
+            let id = UUID()
+            var still: CGImage?
+            if case .success = result { still = shot.still }
+            // 필름은 앞 사진의 처리를 기다리지 않고 찍자마자 감는다.
+            if shot.motion == .wind, let still {
+                DispatchQueue.main.async { self?.wind(id, still: still, angle: shot.angle) }
+            }
+            photoQueue.async { [still] in
+                if shot.motion == .drop, let still, let images = DropImages(still: still) {
                     DispatchQueue.main.async { self?.hang(id, images: images) }
                 }
                 let outcome = Self.develop(result, shot: shot, processor: processor)
                 let thumbnail = (try? outcome.get()).flatMap { PhotoStore.image(for: $0, longEdge: Self.thumbnailEdge) }
-                let film = thumbnail?.cgImage.flatMap { DropImages.film($0, turned: shot.angle) }
-                DispatchQueue.main.async { self?.finish(outcome, id: id, thumbnail: thumbnail, film: film) }
+                let film = shot.motion == .drop ? thumbnail?.cgImage.flatMap { DropImages.film($0, turned: shot.angle) } : nil
+                DispatchQueue.main.async {
+                    self?.finish(outcome, id: id, motion: shot.motion, thumbnail: thumbnail, film: film)
+                }
             }
         }
         refreshThumbnail()
@@ -117,6 +130,12 @@ final class CameraModel: ObservableObject {
     func select(version: Int) {
         shot.version = version
         UserDefaults.standard.set(version, forKey: Self.versionKey)
+    }
+
+    /// 이미 찍은 사진은 찍을 때 고른 동작을 끝까지 따른다.
+    func switchMotion() {
+        shot.motion = shot.motion.other
+        UserDefaults.standard.set(shot.motion.rawValue, forKey: Self.motionKey)
     }
 
     /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.
@@ -167,17 +186,27 @@ final class CameraModel: ObservableObject {
         if !UIAccessibility.isReduceMotionEnabled { drops.hang(id, images: images) }
     }
 
-    /// 목록에는 바로 넣고, 버튼의 사진은 물방울이 닿을 때 바꾼다.
-    private func finish(_ outcome: Result<SavedPhoto, DevelopError>, id: UUID, thumbnail: UIImage?, film: Pixels?) {
+    private func wind(_ id: UUID, still: CGImage, angle: Double) {
+        if !UIAccessibility.isReduceMotionEnabled { film.wind(id, still: still, angle: angle) }
+    }
+
+    /// 목록에는 바로 넣고, 버튼의 사진은 물방울이 닿거나 필름 색이 다 입혀질 때 바꾼다.
+    private func finish(_ outcome: Result<SavedPhoto, DevelopError>, id: UUID, motion: ShotMotion,
+                        thumbnail: UIImage?, film pixels: Pixels?) {
         switch outcome {
         case .success(let photo):
             photos.insert(photo, at: 0)
-            drops.release(id, film: film) { [weak self] in
+            let land: () -> Void = { [weak self] in
                 guard let self, self.photos.contains(photo) else { return } // 그사이 지웠을 수 있다
                 self.thumbnail = thumbnail
             }
+            switch motion {
+            case .drop: drops.release(id, film: pixels, land: land)
+            case .wind: film.finish(id, film: thumbnail, land: land)
+            }
         case .failure(let error):
             drops.cancel(id)
+            film.cancel(id)
             message = error.rawValue
         }
     }
