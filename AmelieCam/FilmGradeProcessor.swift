@@ -1,7 +1,7 @@
 import CoreImage
 import ImageIO
 
-/// 카메라 이미지를 엔진용 픽셀로 바꾸고 결과를 인코딩한다.
+/// 프리뷰는 카메라 그대로 보여 주고, 촬영한 사진에만 룩을 입혀 인코딩한다.
 /// Core Image는 디코딩·축소·인코딩에만 쓰고 룩은 FilmEngine이 계산한다.
 final class FilmGradeProcessor: @unchecked Sendable {
     struct Preview {
@@ -12,8 +12,8 @@ final class FilmGradeProcessor: @unchecked Sendable {
         let backdrop: BackdropColors?
     }
 
-    private static let previewLongEdge: CGFloat = 1080
-    /// `Film.luts`와 같은 순서. 버전을 바로 바꿀 수 있게 모두 읽어 둔다.
+    private static let previewLongEdge: CGFloat = 1440
+    /// `Film.luts`와 같은 순서.
     private let engines = Film.luts.map { name -> FilmEngine in
         // 앱에 포함된 필수 자원이므로 없으면 빌드 구성 오류다.
         guard let url = Bundle.main.url(forResource: name, withExtension: "cube"),
@@ -28,19 +28,22 @@ final class FilmGradeProcessor: @unchecked Sendable {
         .cacheIntermediates: false
     ])
 
-    /// `seed`가 바뀔 때마다 그레인 무늬가 바뀐다.
-    func preview(_ image: CIImage, shot: ShotSettings, seed: UInt32, samplesBackdrop: Bool) -> Preview? {
-        let scale = min(1, Self.previewLongEdge / max(image.extent.width, image.extent.height))
-        let source = pixels(from: image, scale: scale)
-        let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
-        guard let result = engines[shot.version].render(source, crop: crop, seed: seed),
-              let graded = result.makeImage(colorSpace: colorSpace) else { return nil }
-        let width = CGFloat(source.width), height = CGFloat(source.height)
-        let visibleCrop = CGRect(
-            x: CGFloat(crop.x) / width, y: CGFloat(crop.y) / height,
-            width: CGFloat(crop.width) / width, height: CGFloat(crop.height) / height)
-        return Preview(image: graded, visibleCrop: visibleCrop,
-                       backdrop: samplesBackdrop ? BackdropColors(sampling: result) : nil)
+    /// 필터 없이 카메라 화면 그대로, 저장 사진과 같은 구도로 잘라 보여 준다.
+    func preview(_ image: CIImage, ratio: FrameRatio, samplesBackdrop: Bool) -> Preview? {
+        let extent = image.extent
+        let crop = FilmEngine.crop(width: Int(extent.width), height: Int(extent.height), ratio: ratio)
+        let visible = CGRect(x: CGFloat(crop.x), y: CGFloat(crop.y),
+                             width: CGFloat(crop.width), height: CGFloat(crop.height))
+        // Core Image는 원점이 좌하단이다.
+        let area = CGRect(x: extent.minX + visible.minX, y: extent.maxY - visible.maxY,
+                          width: visible.width, height: visible.height)
+        let shown = pixels(from: image.cropped(to: area),
+                           scale: min(1, Self.previewLongEdge / max(area.width, area.height)))
+        guard let result = shown.makeImage(colorSpace: colorSpace) else { return nil }
+        let visibleCrop = CGRect(x: visible.minX / extent.width, y: visible.minY / extent.height,
+                                 width: visible.width / extent.width, height: visible.height / extent.height)
+        return Preview(image: result, visibleCrop: visibleCrop,
+                       backdrop: samplesBackdrop ? BackdropColors(sampling: shown) : nil)
     }
 
     /// 룩을 적용하고 크롭해 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.

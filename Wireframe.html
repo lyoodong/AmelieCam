@@ -89,7 +89,7 @@ const pill = (items, selected, width, style = '') => `<div class="pill" style="$
 const gridIcon = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2b2b2b" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const phone = (content) => `<div class="phone">${content}<div class="home"></div></div>`;
 
-function camera({ ratio = '4:3', grid = true, caption = '실시간 프리뷰', busy = false, ready = true, inside = '', over = '' } = {}) {
+function camera({ ratio = '4:3', grid = true, caption = '실시간 프리뷰\n(필터 없음)', busy = false, ready = true, inside = '', over = '' } = {}) {
   const f = finder(ratio), off = ready ? '' : ' off', lines = [1, 2].map((n) => `<i style="left:${n * 100 / 3}%;top:0;width:1px;height:100%"></i><i style="top:${n * 100 / 3}%;left:0;height:1px;width:100%"></i>`).join('');
   return phone(`<div class="${off}">${pill(['4:3', '16:9'], ratio === '4:3' ? 0 : 1, 64, `top:${ratioTop}px`)}</div>
     ${ready ? `<div class="photo${busy ? ' dim' : ''}" style="${box(f)};border-radius:12px">${grid ? `<div class="grid">${lines}</div>` : ''}${caption ? `<div class="cap">${caption}</div>` : ''}</div>` : `<div class="abs" style="${box(f)};border-radius:12px;border:1.5px solid var(--line);background:var(--soft)"></div>`}
@@ -103,10 +103,10 @@ const cell = (W - 4) / 3;
 const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
   ? Array.from({ length: count }, (_, i) => `<div class="photo" style="left:${i % 3 * (cell + 2)}px;top:${103 + Math.floor(i / 3) * (cell + 2)}px;width:${cell}px;height:${cell}px"></div>`).join('')
   : '<div class="msg" style="color:#6a6a6a">찍은 사진이 없습니다.</div>'));
-const pager = (over = '') => phone(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div><div class="photo" style="left:0;top:${103 + (H - 103 - SAFE.bottom - W * 4 / 3) / 2}px;width:${W}px;height:${W * 4 / 3}px"><div class="cap">찍은 사진\n← 좌우로 넘기기 →</div></div>${over}`);
+const pager = (over = '') => phone(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div><div class="photo" style="left:0;top:${103 + (H - 103 - SAFE.bottom - W * 4 / 3) / 2}px;width:${W}px;height:${W * 4 / 3}px"><div class="cap">찍은 사진 (필터 적용)\n← 좌우로 넘기기 →</div></div>${over}`);
 
 const f43 = finder('4:3'), pins = [[f43.y + 40, f43.x + 40], [ratioTop + 22, W / 2 + 88], [shutterTop + 44, W / 2 + 62], [shutterTop + 8, 32 + 56], [shutterTop + 8, W - 32 - 56], [H - SAFE.bottom + 10, W - SIDE - 72]];
-const spec = [['프리뷰', `좌우 여백 ${SIDE}로 아래 버튼과 양 끝을 맞춘다. 모서리 12. 두 비율의 폭이 같다. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}`], ['비율 토글', '4:3과 16:9. 칸마다 64×44'], ['셔터', '지름 88. 누르면 살짝 작아지고 상징색 띠가 둘레를 약 1초 동안 한 바퀴 돈다. 저장하는 동안 누를 수 없다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '안전 영역 아래. 누르면 필름 버전을 고르는 창이 뜬다. 선택을 기억한다']];
+const spec = [['프리뷰', `필터 없이 카메라 그대로 보여 준다. 필터는 찍은 사진에서만 보인다. 좌우 여백 ${SIDE}로 아래 버튼과 양 끝을 맞춘다. 모서리 12. 두 비율의 폭이 같다. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}`], ['비율 토글', '4:3과 16:9. 칸마다 64×44'], ['셔터', '지름 88. 누르면 살짝 작아지고 상징색 띠가 둘레를 약 1초 동안 한 바퀴 돈다. 저장하는 동안 누를 수 없다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '안전 영역 아래. 누르면 필름 버전을 고르는 창이 뜬다. 선택을 기억한다']];
 const apps = [['BDNM T&amp;O', '청록·주황', 2], ['BDNM G&amp;R', '초록·빨강', 4], ['BDNM P&amp;Y', '보라·노랑', 2]];
 
 // 화면: [번호와 이름, 열, 행, 내용]

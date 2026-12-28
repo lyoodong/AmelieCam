@@ -15,8 +15,6 @@ final class CameraModel: ObservableObject {
     @Published private(set) var photos = PhotoStore.all()
     @Published var message: String?
 
-    /// 프리뷰의 입자 무늬가 1초에 바뀌는 횟수.
-    private nonisolated static let previewGrainRate = 6.0
     /// 버전이 늘어나면 키가 바뀌어 새 버전부터 보여 준다.
     private static let versionKey = "versionOf\(Film.luts.count)"
 
@@ -24,7 +22,7 @@ final class CameraModel: ObservableObject {
     let backdrop = Backdrop()
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
-    private let settings: PreviewSettings
+    private let previewRatio: PreviewRatio
     private let photoQueue = DispatchQueue(label: "camera.photo", qos: .userInitiated)
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
@@ -42,19 +40,17 @@ final class CameraModel: ObservableObject {
             shot.version = saved
         }
         self.shot = shot
-        let settings = PreviewSettings(shot)
-        self.settings = settings
+        let previewRatio = PreviewRatio(shot.ratio)
+        self.previewRatio = previewRatio
         let backdrop = self.backdrop
 
-        // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
+        // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다. 필터는 촬영한 사진에만 입힌다.
         var lastSample = 0.0
         service.onFrame = { [weak preview, weak backdrop] image in
             let now = ProcessInfo.processInfo.systemUptime
-            // 같은 seed면 입자 무늬가 그대로 멈춰 있다.
-            let seed = UInt32(truncatingIfNeeded: Int(now * Self.previewGrainRate))
             let samplesBackdrop = now - lastSample >= Backdrop.interval
             if samplesBackdrop { lastSample = now }
-            guard let frame = processor.preview(image, shot: settings.get(), seed: seed,
+            guard let frame = processor.preview(image, ratio: previewRatio.get(),
                                                 samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
@@ -104,12 +100,11 @@ final class CameraModel: ObservableObject {
 
     func select(_ ratio: FrameRatio) {
         shot.ratio = ratio
-        settings.set(shot)
+        previewRatio.set(ratio)
     }
 
     func select(version: Int) {
         shot.version = version
-        settings.set(shot)
         UserDefaults.standard.set(version, forKey: Self.versionKey)
     }
 
