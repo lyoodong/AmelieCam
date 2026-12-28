@@ -4,7 +4,7 @@
 사용법: python3 Tools/check/engine.py
 1. 모든 LUT의 최대 계단(이웃 격자점 차이, 크면 색 경계가 얼룩진다)과 회색 밝기 역전
 2. 메모리·정의되지 않은 동작 검사를 켠 엔진으로 모든 LUT 실행 (gcc 필요)
-3. 저장 사진의 검은 프레임과 촬영 화면의 물방울 (screen.c)
+3. 저장 사진의 검은 프레임 (frame.c)
 """
 import pathlib
 import random
@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as name:
 
     app = root / "AmelieCam"
     for output, *code in (("safe", here / "render.c", app / "film_engine.c"),
-                          ("screen", here / "screen.c", app / "film_engine.c", app / "photo_drop.c")):
+                          ("frame", here / "frame.c", app / "film_engine.c")):
         subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                         "-I", app, *code, "-o", folder / output, "-lm"], check=True)
 
@@ -66,6 +66,6 @@ with tempfile.TemporaryDirectory() as name:
             if run.returncode:
                 report(False, f"{lut.stem} {ratio}: {run.stderr[:600]}")
     report(not failed, "메모리·정의되지 않은 동작 검사")
-    run = subprocess.run([folder / "screen"], capture_output=True, text=True)
-    report(not run.returncode, f"검은 프레임, 물방울 {(run.stdout + run.stderr)[:600]}")
+    run = subprocess.run([folder / "frame"], capture_output=True, text=True)
+    report(not run.returncode, f"검은 프레임 {(run.stdout + run.stderr)[:600]}")
 sys.exit(failed)

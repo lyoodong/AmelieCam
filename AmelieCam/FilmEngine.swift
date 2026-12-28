@@ -13,10 +13,10 @@ struct Pixels {
         data = Data(count: width * height * 4)
     }
 
-    func makeImage(colorSpace: CGColorSpace, alpha: CGImageAlphaInfo = .noneSkipLast) -> CGImage? {
+    func makeImage(colorSpace: CGColorSpace) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue),
+                       space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }

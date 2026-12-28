@@ -27,18 +27,6 @@ struct ShotSettings {
     var ratio: FrameRatio = .fourThree
     /// `Film.luts`에서의 위치. 처음에는 최신 버전을 쓴다.
     var version = Film.luts.count - 1
-    var motion: ShotMotion = .drop
-    /// 누르는 순간의 프리뷰와 아이콘을 돌린 각도. 사진이 버튼으로 가는 동작에 쓴다.
-    var still: CGImage?
-    var angle = 0.0
-}
-
-/// 임시: 촬영한 사진이 찍은 사진 버튼으로 가는 동작. 하나로 정하면 고르는 버튼과 나머지 동작을 없앤다.
-enum ShotMotion: String {
-    case drop, wind
-
-    var name: String { self == .drop ? "물방울" : "필름" }
-    var other: ShotMotion { self == .drop ? .wind : .drop }
 }
 
 enum FrameRatio: String, CaseIterable, Identifiable {

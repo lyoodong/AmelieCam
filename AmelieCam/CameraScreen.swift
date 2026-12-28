@@ -8,7 +8,7 @@ struct CameraScreen: View {
     @State private var focusID = 0
     @State private var showsAlbum = false
     @State private var showsVersions = false
-    /// 셔터 링이 돌기 시작한 때. 돌지 않으면 nil.
+    /// 찍은 사진 버튼의 띠가 돌기 시작한 때. 돌지 않으면 nil.
     @State private var ringStart: Date?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @AppStorage("showsGrid") private var showsGrid = true
@@ -26,18 +26,11 @@ struct CameraScreen: View {
                         .position(x: layout.frame.midX, y: layout.frame.midY)
                         .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
                     viewfinder(layout)
-                    DropTarget(drops: model.drops, layout: layout) {
-                        WindTarget(film: model.film) { albumButton }
-                    }
-                    .position(layout.album)
-                    // 옮겨 가는 사진은 찍은 사진 버튼 위, 나머지 버튼 아래로 지나간다.
-                    FilmWindView(film: model.film, layout: layout)
                     ratioPicker.position(layout.ratioPicker)
                     gridToggle.position(layout.grid)
                     shutter.position(layout.shutter)
-                    PhotoDropView(drops: model.drops, layout: layout)
+                    albumButton.position(layout.album)
                     versionButton.position(layout.version)
-                    motionButton.position(layout.motion)
                 }
             }
             .ignoresSafeArea()
@@ -64,7 +57,13 @@ struct CameraScreen: View {
     /// 임시: 필름 버전을 고르는 버튼. 배치를 건드리지 않게 격자 버튼 옆 구석에 둔다.
     private var versionButton: some View {
         Button { showsVersions = true } label: {
-            cornerLabel("V\(model.shot.version + 1)")
+            Text("V\(model.shot.version + 1)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 44, height: 20)
+                .background(controlRim, in: Capsule())
+                .frame(width: 56, height: 44)
+                .contentShape(Rectangle())
         }
         .disabled(model.status != .ready)
         .accessibilityLabel("필름 버전 \(model.shot.version + 1)")
@@ -78,29 +77,6 @@ struct CameraScreen: View {
         }
     }
 
-    /// 임시: 촬영한 사진이 버튼으로 가는 동작을 고르는 버튼. 누를 때마다 물방울과 필름 감기가 바뀐다.
-    private var motionButton: some View {
-        Button { model.switchMotion() } label: {
-            cornerLabel(model.shot.motion.name)
-        }
-        .disabled(model.status != .ready)
-        .accessibilityLabel("촬영 후 동작")
-        .accessibilityValue(model.shot.motion.name)
-    }
-
-    /// 구석에 두는 임시 버튼의 모양.
-    private func cornerLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.caption2.weight(.semibold).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(width: 44, height: 20)
-            .background(controlRim, in: Capsule())
-            .frame(width: 56, height: 44)
-            .contentShape(Rectangle())
-    }
-
     private var ratioPicker: some View {
         CapsulePicker(options: FrameRatio.allCases, selection: model.shot.ratio,
                       title: { $0.rawValue }, label: { "비율 \($0.rawValue)" },
@@ -109,45 +85,43 @@ struct CameraScreen: View {
     }
 
     private func viewfinder(_ layout: CameraLayout) -> some View {
-        WindGate(film: model.film, width: layout.frame.width) {
-            PreviewContainer(view: model.preview)
-                .opacity(model.isBusy ? 0.35 : 1)
-                .animation(.easeOut(duration: 0.12), value: model.isBusy)
-                .overlay {
-                    if showsGrid, model.status == .ready {
-                        ThirdsGrid()
-                            .stroke(.white.opacity(0.4), lineWidth: 0.5)
-                            .allowsHitTesting(false)
-                    }
+        PreviewContainer(view: model.preview)
+            .opacity(model.isBusy ? 0.35 : 1)
+            .animation(.easeOut(duration: 0.12), value: model.isBusy)
+            .overlay {
+                if showsGrid, model.status == .ready {
+                    ThirdsGrid()
+                        .stroke(.white.opacity(0.4), lineWidth: 0.5)
+                        .allowsHitTesting(false)
                 }
-        }
-        .overlay { EdgeFade(depth: layout.soft) }
-        .overlay { statusOverlay }
-        .overlay {
-            if let focusMark {
-                GeometryReader { area in
-                    FocusBox()
-                        .id(focusID) // 다시 누르면 애니메이션도 처음부터
-                        .position(FocusBox.center(for: focusMark, in: area.size))
-                }
-                .allowsHitTesting(false)
-                .transition(.opacity)
             }
-        }
-        .frame(width: layout.photo.width, height: layout.photo.height)
-        .clipped()
-        .contentShape(Rectangle())
-        .onTapGesture { location in
-            guard model.focus(at: location) else { return }
-            focusMark = location
-            focusID += 1
-        }
-        .task(id: focusID) {
-            guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
-            withAnimation(.easeOut(duration: 0.2)) { focusMark = nil }
-        }
-        .position(x: layout.photo.midX, y: layout.photo.midY)
-        .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
+            .overlay { EdgeFade(depth: layout.soft) }
+            .overlay { statusOverlay }
+            .overlay {
+                if let focusMark {
+                    GeometryReader { area in
+                        FocusBox()
+                            .id(focusID) // 다시 누르면 애니메이션도 처음부터
+                            .position(FocusBox.center(for: focusMark, in: area.size))
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+            }
+            .frame(width: layout.photo.width, height: layout.photo.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                guard model.focus(at: location) else { return }
+                focusMark = location
+                focusID += 1
+            }
+            .task(id: focusID) {
+                guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
+                withAnimation(.easeOut(duration: 0.2)) { focusMark = nil }
+            }
+            .position(x: layout.photo.midX, y: layout.photo.midY)
+            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
     }
 
     @ViewBuilder
@@ -173,7 +147,7 @@ struct CameraScreen: View {
         }
     }
 
-    /// 마지막 사진을 보여 주고, 누르면 찍은 사진 목록을 연다.
+    /// 마지막 사진을 보여 주고, 누르면 찍은 사진 목록을 연다. 사진을 처리하는 동안 둘레에 띠가 돈다.
     private var albumButton: some View {
         Button {
             guard !model.isBusy else { return } // 촬영이 끝나기 전에 카메라를 멈추지 않는다
@@ -182,19 +156,36 @@ struct CameraScreen: View {
             showsAlbum = true
         } label: {
             RoundControl(size: 56) {
-                ZStack {
-                    if let thumbnail = model.thumbnail {
-                        Image(uiImage: thumbnail).resizable().scaledToFill().scaleEffect(CameraLayout.unframed)
-                    } else {
-                        Color.white.opacity(0.18)
-                    }
-                    DevelopingPhoto(film: model.film)
+                if let thumbnail = model.thumbnail {
+                    Image(uiImage: thumbnail).resizable().scaledToFill().scaleEffect(CameraLayout.unframed)
+                } else {
+                    Color.white.opacity(0.18)
                 }
             }
             .modifier(Upright(angle: model.iconAngle))
         }
         .disabled(model.photos.isEmpty)
         .accessibilityLabel("찍은 사진 보기")
+        .accessibilityValue(model.isDeveloping ? "처리 중" : "")
+        .overlay {
+            TimelineView(.animation(paused: ringStart == nil)) { context in
+                if let ringStart {
+                    DevelopingRing(time: context.date.timeIntervalSince(ringStart))
+                }
+            }
+            .allowsHitTesting(false)
+        }
+        .task(id: model.isDeveloping) {
+            guard let start = ringStart else {
+                if model.isDeveloping, !reducesMotion { ringStart = .now }
+                return
+            }
+            guard !model.isDeveloping else { return } // 멈추기 전에 또 찍으면 이어서 돈다
+            // 처리가 끝나면 돌던 바퀴만 마저 돌고 멈춘다.
+            let turned = Date.now.timeIntervalSince(start).truncatingRemainder(dividingBy: DevelopingRing.duration)
+            guard (try? await Task.sleep(for: .seconds(DevelopingRing.duration - turned))) != nil else { return }
+            ringStart = nil
+        }
     }
 
     private var gridToggle: some View {
@@ -215,21 +206,9 @@ struct CameraScreen: View {
 
     private var shutter: some View {
         Button {
-            if !reducesMotion { ringStart = .now }
             model.shoot()
         } label: {
-            RoundControl(size: 88, inset: ShutterRing.width) { Color.white }
-                .overlay {
-                    TimelineView(.animation(paused: ringStart == nil)) { context in
-                        if let ringStart {
-                            ShutterRing(time: context.date.timeIntervalSince(ringStart))
-                        }
-                    }
-                }
-        }
-        .task(id: ringStart) {
-            guard ringStart != nil, (try? await Task.sleep(for: .seconds(ShutterRing.duration))) != nil else { return }
-            ringStart = nil
+            RoundControl(size: 88, inset: 7) { Color.white }
         }
         .buttonStyle(ShutterStyle())
         .disabled(model.status != .ready || model.isBusy)
@@ -292,22 +271,23 @@ private struct ShutterStyle: ButtonStyle {
     }
 }
 
-/// 촬영하면 셔터 둘레를 한 바퀴 도는 상징색 띠.
-/// 머리가 먼저 한 바퀴를 돌고, 꼬리가 뒤따라와 사라진다.
-private struct ShutterRing: View {
-    static let width: CGFloat = 7
+/// 사진을 처리하는 동안 찍은 사진 버튼의 둘레를 도는 상징색 띠.
+/// 머리가 먼저 한 바퀴를 돌고, 꼬리가 뒤따라와 사라진다. 이를 되풀이한다.
+private struct DevelopingRing: View {
+    private static let width: CGFloat = 4 // 버튼 테두리와 같다
     static let duration = turn + tailDelay
     private static let turn = 0.6
     private static let tailDelay = 0.35
     /// 띠의 둥근 끝이 반대쪽 색으로 칠해지지 않게 두는 여유. 한 바퀴가 1이다.
     private static let cap = 0.016
 
-    /// 셔터를 누른 뒤 지난 시간(초).
+    /// 돌기 시작한 뒤 지난 시간(초).
     let time: Double
 
     var body: some View {
-        let head = Self.eased(time / Self.turn)
-        let tail = Self.eased((time - Self.tailDelay) / Self.turn)
+        let turned = max(0, time).truncatingRemainder(dividingBy: Self.duration)
+        let head = Self.eased(turned / Self.turn)
+        let tail = Self.eased((turned - Self.tailDelay) / Self.turn)
         let arc = head - tail
         let colors = Gradient(stops: [
             Gradient.Stop(color: Film.accents.tail, location: Self.cap),
@@ -355,7 +335,7 @@ private struct FocusBox: View {
 }
 
 /// 프리뷰의 위아래 끝이 검은 프레임으로 부드럽게 사라지게 한다. 저장하는 사진도 같다.
-struct EdgeFade: View {
+private struct EdgeFade: View {
     let depth: CGFloat
 
     private static let stops = (0...8).map { step -> Gradient.Stop in

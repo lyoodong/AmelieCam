@@ -17,6 +17,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private let videoQueue = DispatchQueue(label: "camera.video", qos: .userInteractive)
     private var input: AVCaptureDeviceInput?
     private var pendingShot = ShotSettings()
+    /// 이번 촬영의 결과를 넘겼으면 true.
+    private var isDelivered = false
 
     func start(completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
         sessionQueue.async { [self] in
@@ -47,6 +49,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
                 connection.videoRotationAngle = rotationAngle
             }
             pendingShot = shot
+            isDelivered = false
 
             let settings = photoOutput.availablePhotoCodecTypes.contains(.hevc)
                 ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
@@ -168,6 +171,7 @@ extension CaptureService: AVCapturePhotoCaptureDelegate {
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        isDelivered = true
         if let error {
             onPhoto?(.failure(error), pendingShot)
         } else {
@@ -177,6 +181,11 @@ extension CaptureService: AVCapturePhotoCaptureDelegate {
 
     func photoOutput(_ output: AVCapturePhotoOutput,
                      didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        // 사진 없이 끝난 촬영도 알려야 처리 중 표시가 멈춘다.
+        if !isDelivered {
+            isDelivered = true
+            onPhoto?(.failure(error ?? CaptureError.cameraUnavailable), pendingShot)
+        }
         onCaptureFinished?()
     }
 }

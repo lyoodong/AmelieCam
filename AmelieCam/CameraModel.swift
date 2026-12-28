@@ -8,6 +8,9 @@ final class CameraModel: ObservableObject {
 
     @Published private(set) var status: Status = .starting
     @Published private(set) var isBusy = false
+    /// 찍었지만 아직 처리가 끝나지 않은 사진 수.
+    @Published private var developing = 0
+    var isDeveloping: Bool { developing > 0 }
     @Published private(set) var thumbnail: UIImage?
     @Published private(set) var iconAngle: Double = 0
     @Published private(set) var shot: ShotSettings
@@ -17,13 +20,10 @@ final class CameraModel: ObservableObject {
 
     /// 버전이 늘어나면 키가 바뀌어 새 버전부터 보여 준다.
     private static let versionKey = "versionOf\(Film.luts.count)"
-    private static let motionKey = "shotMotion"
     private nonisolated static let thumbnailEdge = 320
 
     let preview: PreviewView
     let backdrop = Backdrop()
-    let drops = PhotoDrops()
-    let film = FilmRolls()
     private let service = CaptureService()
     private let processor: FilmGradeProcessor
     private let previewRatio: PreviewRatio
@@ -42,9 +42,6 @@ final class CameraModel: ObservableObject {
         var shot = ShotSettings()
         if let saved = UserDefaults.standard.object(forKey: Self.versionKey) as? Int, Film.luts.indices.contains(saved) {
             shot.version = saved
-        }
-        if let saved = UserDefaults.standard.string(forKey: Self.motionKey), let motion = ShotMotion(rawValue: saved) {
-            shot.motion = motion
         }
         self.shot = shot
         let previewRatio = PreviewRatio(shot.ratio)
@@ -69,23 +66,10 @@ final class CameraModel: ObservableObject {
         }
         let photoQueue = self.photoQueue
         service.onPhoto = { [weak self] result, shot in
-            let id = UUID()
-            var still: CGImage?
-            if case .success = result { still = shot.still }
-            // 필름은 앞 사진의 처리를 기다리지 않고 찍자마자 감는다.
-            if shot.motion == .wind, let still {
-                DispatchQueue.main.async { self?.wind(id, still: still, angle: shot.angle) }
-            }
-            photoQueue.async { [still] in
-                if shot.motion == .drop, let still, let images = DropImages(still: still) {
-                    DispatchQueue.main.async { self?.hang(id, images: images) }
-                }
+            photoQueue.async {
                 let outcome = Self.develop(result, shot: shot, processor: processor)
                 let thumbnail = (try? outcome.get()).flatMap { PhotoStore.image(for: $0, longEdge: Self.thumbnailEdge) }
-                let film = shot.motion == .drop ? thumbnail?.cgImage.flatMap { DropImages.film($0, turned: shot.angle) } : nil
-                DispatchQueue.main.async {
-                    self?.finish(outcome, id: id, motion: shot.motion, thumbnail: thumbnail, film: film)
-                }
+                DispatchQueue.main.async { self?.finish(outcome, thumbnail: thumbnail) }
             }
         }
         refreshThumbnail()
@@ -116,10 +100,8 @@ final class CameraModel: ObservableObject {
     func shoot() {
         guard status == .ready, !isBusy else { return }
         isBusy = true
-        var taken = shot
-        taken.still = preview.image
-        taken.angle = iconAngle
-        service.capture(taken, rotationAngle: captureAngle)
+        developing += 1
+        service.capture(shot, rotationAngle: captureAngle)
     }
 
     func select(_ ratio: FrameRatio) {
@@ -130,12 +112,6 @@ final class CameraModel: ObservableObject {
     func select(version: Int) {
         shot.version = version
         UserDefaults.standard.set(version, forKey: Self.versionKey)
-    }
-
-    /// 이미 찍은 사진은 찍을 때 고른 동작을 끝까지 따른다.
-    func switchMotion() {
-        shot.motion = shot.motion.other
-        UserDefaults.standard.set(shot.motion.rawValue, forKey: Self.motionKey)
     }
 
     /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.
@@ -182,31 +158,13 @@ final class CameraModel: ObservableObject {
         iconAngle = Double(angle > 180 ? 360 - angle : -angle)
     }
 
-    private func hang(_ id: UUID, images: DropImages) {
-        if !UIAccessibility.isReduceMotionEnabled { drops.hang(id, images: images) }
-    }
-
-    private func wind(_ id: UUID, still: CGImage, angle: Double) {
-        if !UIAccessibility.isReduceMotionEnabled { film.wind(id, still: still, angle: angle) }
-    }
-
-    /// 목록에는 바로 넣고, 버튼의 사진은 물방울이 닿거나 필름 색이 다 입혀질 때 바꾼다.
-    private func finish(_ outcome: Result<SavedPhoto, DevelopError>, id: UUID, motion: ShotMotion,
-                        thumbnail: UIImage?, film pixels: Pixels?) {
+    private func finish(_ outcome: Result<SavedPhoto, DevelopError>, thumbnail: UIImage?) {
+        developing -= 1
         switch outcome {
         case .success(let photo):
             photos.insert(photo, at: 0)
-            let land: () -> Void = { [weak self] in
-                guard let self, self.photos.contains(photo) else { return } // 그사이 지웠을 수 있다
-                self.thumbnail = thumbnail
-            }
-            switch motion {
-            case .drop: drops.release(id, film: pixels, land: land)
-            case .wind: film.finish(id, film: thumbnail, land: land)
-            }
+            self.thumbnail = thumbnail
         case .failure(let error):
-            drops.cancel(id)
-            film.cancel(id)
             message = error.rawValue
         }
     }
