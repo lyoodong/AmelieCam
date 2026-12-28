@@ -109,8 +109,17 @@ AMELIE3_HUES = [(0, -7, 2.25), (30, 19, 1.50), (48, 42, 1.15), (70, 98, 1.30), (
                 (170, 152, 0.85), (220, 156, 0.45), (262, 165, 0.18), (290, 340, 0.18), (330, 349, 1.35), (360, 353, 2.25)]
 
 
-def amelie3(r, g, b, ember=0.0):
-    """누런 공기 대신 초록 공기를 깔아 빨강이 도드라지는 아멜리에. ember는 암부에 배는 붉은 기의 세기."""
+def green_air(y):
+    """섀도와 미드는 초록, 하이라이트는 금빛."""
+    return (((1 - y) ** 2 * smooth(-0.05, 0.12, y), (-0.190, 0.040, -0.055)),
+            (4 * y * (1 - y), (-0.092, 0.026, -0.066)), (y * y, (0.002, 0.006, -0.225)))
+
+
+def amelie3(r, g, b, ember=0.0, hues=AMELIE3_HUES, air=green_air, guard=0.55):
+    """누런 공기 대신 초록 공기를 깔아 빨강이 도드라지는 아멜리에. ember는 암부에 배는 붉은 기의 세기.
+
+    air는 밝기마다 더하는 색, guard는 그 색으로부터 밝은 피부를 보호하는 정도.
+    """
     h, s, v = colorsys.rgb_to_hsv(r, g, b)
     hue = h * 360
     red, green, blue = near(hue, 0, 45), near(hue, 115, 75), near(hue, 225, 75)
@@ -122,7 +131,7 @@ def amelie3(r, g, b, ember=0.0):
               * smooth(0.0, 0.16, v) * (1 - smooth(0.25, 0.80, v)))
 
     # 1. 색상 지도: 색을 옮기며 생긴 밝기 차이를 되돌린다.
-    for (h0, to0, gain0), (h1, to1, gain1) in zip(AMELIE3_HUES, AMELIE3_HUES[1:]):
+    for (h0, to0, gain0), (h1, to1, gain1) in zip(hues, hues[1:]):
         if hue <= h1:
             t = (hue - h0) / (h1 - h0)
             target, gain = mix(to0, to1, t), mix(gain0, gain1, t)
@@ -138,19 +147,34 @@ def amelie3(r, g, b, ember=0.0):
     # 2. 톤: 진한 S커브
     rgb = [0.020 + 0.955 * mix(x, x * x * (3 - 2 * x), 0.55) for x in (clamp(x + delta) for x in rgb)]
 
-    # 3. 초록 공기: 섀도와 미드는 초록, 하이라이트는 금빛. 빨강·주황과 피부, 진한 초록은 덜 물들인다.
+    # 3. 공기: 밝기마다 다른 색을 더한다. 빨강·주황과 피부, 진한 초록은 덜 물들인다.
     y = luma(rgb)
-    weights = (1 - y) ** 2 * smooth(-0.05, 0.12, y), 4 * y * (1 - y), y * y
-    tints = (-0.190, 0.040, -0.055), (-0.092, 0.026, -0.066), (0.002, 0.006, -0.225)
     warm = max(0.92 * near(hue, 14, 62) * smooth(0.22, 0.70, s) * smooth(0.05, 0.40, v), 0.85 * ember)
-    tint = (1 - warm) * (1 - 0.55 * skin) * (1 - 0.5 * s * green)
-    r, g, b = (x + tint * sum(w * t[c] for w, t in zip(weights, tints)) for c, x in enumerate(rgb))
+    tint = (1 - warm) * (1 - guard * skin) * (1 - 0.5 * s * green)
+    r, g, b = (x + tint * sum(w * t[c] for w, t in air(y)) for c, x in enumerate(rgb))
     return clamp(r * (1 + 0.10 * red * s * (1 - skin)) + 0.018 * ember), clamp(g), clamp(b)
 
 
 def amelie4(r, g, b):
     """아멜리에 3의 어두운 갈색에 붉은 기가 희미하게 배어 나온다."""
     return amelie3(r, g, b, ember=1.0)
+
+
+# 아멜리에 5의 색상 지도. 초록의 채도를 올리는 폭과 파랑이 초록으로 남는 양을 아멜리에 3의 절반으로 줄인다.
+AMELIE5_HUES = [(0, -7, 2.25), (30, 19, 1.50), (48, 43, 1.12), (70, 82, 1.06), (100, 112, 1.15), (130, 136, 1.18),
+                (170, 160, 0.62), (220, 176, 0.28), (262, 190, 0.12), (290, 340, 0.18), (330, 349, 1.35), (360, 353, 2.25)]
+
+
+def three_airs(y):
+    """어두운 곳은 빨강, 중간은 누런색, 밝은 곳은 초록."""
+    low, high = 1 - smooth(0.08, 0.42, y), smooth(0.46, 0.86, y)
+    return ((low * smooth(-0.02, 0.10, y), (0.056, -0.030, -0.036)),
+            (1 - low - high, (0.014, 0.004, -0.128)), (high, (-0.064, 0.012, -0.122)))
+
+
+def amelie5(r, g, b):
+    """초록을 절반으로 줄이고, 밝기를 셋으로 나눠 초록·누런색·빨강을 입힌 아멜리에."""
+    return amelie3(r, g, b, ember=1.0, hues=AMELIE5_HUES, air=three_airs, guard=0.45)
 
 
 # 색 띠: (중심 색상, 폭, 색상 이동, 채도 변화, 밝기 변화). 색상은 도 단위.
@@ -233,6 +257,7 @@ def film_look(look):
 
 
 FUNCTIONS = {"Amelie": amelie, "Amelie2": amelie2, "Amelie3": amelie3, "Amelie4": amelie4,
+             "Amelie5": amelie5,
              **{name: film_look(look) for name, look in LOOKS.items()}}
 
 

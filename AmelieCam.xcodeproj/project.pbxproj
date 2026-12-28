@@ -13,6 +13,7 @@
 		A3E11E000000000000000214 /* Amelie2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000213 /* Amelie2.cube */; };
 		A3E11E000000000000000216 /* Amelie3.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000215 /* Amelie3.cube */; };
 		A3E11E000000000000000203 /* Amelie4.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000202 /* Amelie4.cube */; };
+		A3E11E000000000000000217 /* Amelie5.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000218 /* Amelie5.cube */; };
 		A3E11E000000000000000312 /* LaLaLand.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000311 /* LaLaLand.cube */; };
 		A3E11E000000000000000303 /* LaLaLand2.cube in Resources */ = {isa = PBXBuildFile; fileRef = A3E11E000000000000000302 /* LaLaLand2.cube */; };
 /* End PBXBuildFile section */
@@ -26,6 +27,7 @@
 		A3E11E000000000000000213 /* Amelie2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie2.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000215 /* Amelie3.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie3.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000202 /* Amelie4.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie4.cube; sourceTree = "<group>"; };
+		A3E11E000000000000000218 /* Amelie5.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = Amelie5.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000301 /* BDNM-PNY.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BDNM-PNY.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3E11E000000000000000311 /* LaLaLand.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = LaLaLand.cube; sourceTree = "<group>"; };
 		A3E11E000000000000000302 /* LaLaLand2.cube */ = {isa = PBXFileReference; lastKnownFileType = text; path = LaLaLand2.cube; sourceTree = "<group>"; };
@@ -92,6 +94,7 @@
 				A3E11E000000000000000213 /* Amelie2.cube */,
 				A3E11E000000000000000215 /* Amelie3.cube */,
 				A3E11E000000000000000202 /* Amelie4.cube */,
+				A3E11E000000000000000218 /* Amelie5.cube */,
 				A3E11E000000000000000311 /* LaLaLand.cube */,
 				A3E11E000000000000000302 /* LaLaLand2.cube */,
 			);
@@ -209,6 +212,7 @@
 				A3E11E000000000000000214 /* Amelie2.cube in Resources */,
 				A3E11E000000000000000216 /* Amelie3.cube in Resources */,
 				A3E11E000000000000000203 /* Amelie4.cube in Resources */,
+				A3E11E000000000000000217 /* Amelie5.cube in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

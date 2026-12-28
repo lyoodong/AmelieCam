@@ -8,7 +8,7 @@ enum Film {
     static let luts = ["ChungkingExpress", "ChungkingExpress2"]
     static let accents = (tail: color(0x2F8A7A), head: color(0xE68539))
 #elseif FILM_GNR // 아멜리에: 초록과 빨강
-    static let luts = ["Amelie", "Amelie2", "Amelie3", "Amelie4"]
+    static let luts = ["Amelie", "Amelie2", "Amelie3", "Amelie4", "Amelie5"]
     static let accents = (tail: color(0x4F9B35), head: color(0xCD4435))
 #elseif FILM_PNY // 라라랜드: 보라와 노랑
     static let luts = ["LaLaLand", "LaLaLand2"]
