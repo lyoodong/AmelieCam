@@ -17,8 +17,11 @@ h1 { margin: 0; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
 .picker .on { background: #151617; color: #fff; }
 main { display: grid; justify-content: center; padding: 0 16px 64px; }
 
+/* 배경은 프레임 양옆에서 가장 밝고 화면 양 끝으로 갈수록 어두워진다. --left와 --right는 프레임의 양 끝이다. */
+@property --left { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --right { syntax: '<length>'; inherits: true; initial-value: 852px; }
 /* 화면: 아이폰 15를 가로로 든 852×393. 위쪽(다이내믹 아일랜드)이 왼쪽이다. 홈 막대는 숨긴다. */
-.phone { position: relative; width: 852px; height: 393px; zoom: var(--fit, 1); overflow: hidden; border-radius: 52px; color: #fff; background: linear-gradient(90deg, var(--near), var(--far)); box-shadow: 0 0 0 9px #17181a, 0 26px 50px #0005; user-select: none; }
+.phone { position: relative; width: 852px; height: 393px; zoom: var(--fit, 1); overflow: hidden; border-radius: 52px; color: #fff; background: linear-gradient(90deg, var(--dark), var(--color) var(--left) var(--right), var(--dark)); transition: --left .25s, --right .25s; box-shadow: 0 0 0 9px #17181a, 0 26px 50px #0005; user-select: none; }
 .phone[hidden] { display: none; }
 .phone > * { position: absolute; }
 .island { left: 11px; top: 133.5px; width: 37px; height: 126px; border-radius: 19px; background: #000; }
@@ -56,7 +59,7 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .list { position: absolute; inset: 44px 59px 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 145px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 145px; object-fit: cover; }
 .large { position: absolute; inset: 44px 59px 21px; } .large img { width: 100%; height: 100%; object-fit: contain; }
 .one .list, .one .close, .one b, .result:not(.one) .back, .result:not(.one) .large { display: none; }
-@media (prefers-reduced-motion: reduce) { .frame, .shot, .dialog, .dialog div { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .phone, .frame, .shot, .dialog, .dialog div { transition: none; } }
 </style>
 </head>
 <body>
@@ -84,8 +87,11 @@ const frame = { bar: 32, side: .0025, soft: .012 };
 const finder = (ratio) => { const height = 393 - frame.bar * 2, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: frame.bar, width, height }; };
 const outer = (box) => ({ x: box.x - box.width * frame.side, y: box.y - frame.bar, width: box.width * (1 + frame.side * 2), height: box.height + frame.bar * 2 });
 const place = (element, box) => Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
-// 앱의 Backdrop.swift와 같은 계산. 장면에서 뽑은 색의 밝기만 바꾼다.
-const tint = (mean, brightness) => `rgb(${mean.map((v) => (v * brightness / Math.max(...mean, .01) * 255).toFixed(1)).join(' ')})`;
+// 배경색. 장면에서 뽑은 색과 회색을 반씩 섞고 밝기를 맞춘다.
+const backdrop = ({ whole }, brightness) => {
+  const gray = whole.reduce((a, b) => a + b) / 3, mixed = whole.map((v) => (v + gray) / 2), top = Math.max(...whole, .01);
+  return `rgb(${mixed.map((v) => (v * brightness / top * 255).toFixed(1)).join(' ')})`;
+};
 const load = async (src) => { const image = new Image(); image.src = src; await image.decode(); return image; };
 
 // 사진을 프리뷰 비율로 자르는 자리: [x, y, 폭, 높이]
@@ -195,7 +201,7 @@ const updates = apps.map((app) => {
   const update = () => {
     const box = finder(ratio), { plain } = PHOTOS[photo];
     place(shot, box); place(find('.frame'), outer(box)); shot.style.setProperty('--softness', `${box.width * frame.soft}px`);
-    phone.style.setProperty('--near', tint(plain.near, .16)); phone.style.setProperty('--far', tint(plain.whole, .04));
+    const edges = outer(box); Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${edges.x}px`, right: `${edges.x + edges.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
     if (shot.firstChild.src !== plain.src) shot.firstChild.src = plain.src;
     phone.classList.toggle('grid', grid);
     all('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
