@@ -84,7 +84,7 @@ const place = (element, box) => Object.assign(element.style, { left: `${box.x}px
 // 앱의 Backdrop.swift와 같은 계산. 장면에서 뽑은 색의 밝기만 바꾼다.
 const tint = (mean, brightness) => `rgb(${mean.map((v) => (v * brightness / Math.max(...mean, .01) * 255).toFixed(1)).join(' ')})`;
 // 테두리 색. 장면 색과 회색을 반씩 섞는다.
-const frameColor = ({ whole }) => { const top = Math.max(...whole, .01), gray = whole.reduce((a, b) => a + b) / 3; return tint(whole.map((v) => (v + gray) / 2), .4 * (top + gray) / 2 / top); };
+const frameColor = ({ whole }) => { const top = Math.max(...whole, .01), gray = whole.reduce((a, b) => a + b) / 3; return tint(whole.map((v) => (v + gray) / 2), .24 * (top + gray) / 2 / top); };
 const load = async (src) => { const image = new Image(); image.src = src; await image.decode(); return image; };
 
 // 사진의 평균색. 앱과 같게 색이 진한 곳에 무게를 더 준다.
