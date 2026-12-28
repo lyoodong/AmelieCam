@@ -29,6 +29,9 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .frame { background: #000; transition: left .25s, top .25s, width .25s, height .25s; }
 /* 사진 위아래 끝은 프레임으로 부드럽게 사라진다. */
 .shot::after { content: ""; position: absolute; inset: 0; pointer-events: none; --soft: #000, #000000d6 25%, #00000080 50%, #00000029 75%, #0000; background: linear-gradient(var(--soft)) 0 0 / 100% var(--softness) no-repeat, linear-gradient(to top, var(--soft)) 0 100% / 100% var(--softness) no-repeat; }
+.phone.mat .shot::after { display: none; }
+/* 사진 위에 얹는 액자. 옆선 4pt와 고르지 않은 안쪽 선을 그린다. */
+.edge { pointer-events: none; transition: left .25s, top .25s, width .25s, height .25s; }
 .shot { overflow: hidden; background: #000; cursor: crosshair; transition: left .25s, top .25s, width .25s, height .25s; }
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity .12s; }
 .busy .shot img { opacity: .35; }
@@ -58,12 +61,12 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .list { position: absolute; inset: 44px 59px 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 145px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 145px; object-fit: cover; }
 .large { position: absolute; inset: 44px 59px 21px; } .large img { width: 100%; height: 100%; object-fit: contain; }
 .one .list, .one .close, .one b, .result:not(.one) .back, .result:not(.one) .large { display: none; }
-@media (prefers-reduced-motion: reduce) { .phone, .frame, .shot, .dialog, .dialog div { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .phone, .frame, .edge, .shot, .dialog, .dialog div { transition: none; } }
 </style>
 </head>
 <body>
 <div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준입니다. 촬영하면 검은 프레임까지 함께 저장되고, 오른쪽 아래 버튼에서 결과를 볼 수 있습니다.</p>
-<div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
+<div class="picker" id="frames" role="group" aria-label="프레임"></div><div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
 <main></main>
 <script>
 // 사진: Wilfredo Rodríguez, Hong Kong night street 2, CC0 (위키미디어 공용). plain은 필터 없는 원본, 나머지는 앱 필터를 버전 순서대로 입힌 것
@@ -73,18 +76,20 @@ const PHOTOS = [{"name": "밤거리", "plain": {"src": "data:image/jpeg;base64,/
 <script src="MockupFrame.photos.js"></script>
 <script>
 const apps = [
-  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435' },
-  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539' },
-  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c' },
+  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435', notches: 3 },
+  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539', notches: 2 },
+  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c', notches: 4 },
 ];
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
 
 // 검은 프레임. 위아래 여백 32를 그대로 띠로 쓴다. 좌우 선과 부드러운 끝은 참고 사진을 재서 정했고, 사진 폭에 대한 비율이다.
-const frame = { bar: 32, side: .0025, soft: .012 };
+const frame = { bar: 32, side: .0025, soft: .012, line: 4 }; // line은 액자의 옆선(pt)
+// 프레임 종류: 필름 액자, 옆선만 4pt로 두른 액자, 지금 앱
+const styles = [{ name: '필름 액자', line: true, film: true }, { name: '옆선만 4px', line: true }, { name: '지금 앱' }];
 // 프리뷰의 자리(pt)
 const finder = (ratio) => { const height = 393 - frame.bar * 2, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: frame.bar, width, height }; };
-const outer = (box) => ({ x: box.x - box.width * frame.side, y: box.y - frame.bar, width: box.width * (1 + frame.side * 2), height: box.height + frame.bar * 2 });
+const outer = (box, style) => { const side = style.line ? frame.line : box.width * frame.side; return { x: box.x - side, y: box.y - frame.bar, width: box.width + side * 2, height: box.height + frame.bar * 2 }; };
 const place = (element, box) => Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
 // 배경색. 장면에서 뽑은 색과 회색을 반씩 섞고 밝기를 맞춘다.
 const backdrop = ({ whole }, brightness) => {
@@ -95,13 +100,30 @@ const load = async (src) => { const image = new Image(); image.src = src; await 
 
 // 사진을 프리뷰 비율로 자르는 자리: [x, y, 폭, 높이]
 const cover = (image, box) => { const zoom = Math.max(box.width / image.width, box.height / image.height), w = box.width / zoom, h = box.height / zoom; return [(image.width - w) / 2, (image.height - h) / 2, w, h]; };
-// 저장하는 사진. 화면과 같은 검은 프레임을 두른다.
-async function framedPhoto(src, ratio) {
-  const image = await load(src), box = finder(ratio), all = outer(box), k = 720 / box.height, canvas = document.createElement('canvas'), g = canvas.getContext('2d');
+// 필름 액자. 중형 필름을 스캔했을 때의 테두리를 따랐다. g의 원점은 사진의 왼쪽 위이고 단위는 pt다.
+// 위쪽 안쪽 선은 조금 기울고 두 곳이 패여 있다. 오른쪽 홈은 필름 종류를 나타내는 표시로, 앱마다 개수가 다르다.
+function drawFilm(g, box, app) {
+  const { width: w, height: h } = box, side = frame.line, { bar } = frame;
+  g.beginPath(); g.rect(-side - 1, -bar - 1, w + side * 2 + 2, h + bar * 2 + 2);
+  g.moveTo(0, 6); g.quadraticCurveTo(0, 1.6, 5, 1.4); g.bezierCurveTo(w * .08, 2.4, w * .16, 3.8, w * .3, 3.9); g.lineTo(w * .775, 4);
+  for (const [x, y] of [[.788, .9], [.884, .9], [.897, 3.8], [.944, 3.8], [.957, .9]]) g.lineTo(w * x, y);
+  g.lineTo(w - 2, .9); g.quadraticCurveTo(w, .9, w, 3);
+  for (let i = 0; i < app.notches; i++) { const y = h * .13 + i * 13; g.lineTo(w, y - 1.7); g.arc(w, y, 1.7, -Math.PI / 2, Math.PI / 2, true); }
+  g.lineTo(w, h - 1.5); g.quadraticCurveTo(w, h, w - 1.5, h); g.lineTo(1.5, h); g.quadraticCurveTo(0, h, 0, h - 1.5); g.closePath();
+  g.fillStyle = '#000'; g.fill('evenodd');
+  g.fillStyle = '#ffffff1c'; g.fillRect(-side, -bar * .56, w + side * 2, .6); // 필름 가장자리의 희미한 선
+  g.fillStyle = '#e8932a'; for (const x of [.03, .036, .042, .072, .1]) g.fillRect(w * x, -bar * .56 - 1.6, 1.2, 3.6);
+  g.save(); g.translate(w - 5.5, h * .5); g.rotate(Math.PI / 2); g.font = '700 6.5px "Courier New", monospace'; g.letterSpacing = '1.6px'; g.textBaseline = 'middle'; g.globalAlpha = .9;
+  g.fillText(`BDNM  ${app.name.replace('&amp;', '&')}`, 0, 0); g.restore();
+}
+
+// 저장하는 사진. 화면과 같은 프레임을 두른다.
+async function framedPhoto(src, ratio, app, style = styles[0]) {
+  const image = await load(src), box = finder(ratio), all = outer(box, style), k = 720 / box.height, canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   canvas.width = Math.round(all.width * k); canvas.height = Math.round(all.height * k); g.fillRect(0, 0, canvas.width, canvas.height);
   g.scale(k, k); g.translate(box.x - all.x, box.y - all.y); g.drawImage(image, ...cover(image, box), 0, 0, box.width, box.height);
   const soft = box.width * frame.soft;
-  for (const [from, to] of [[0, soft], [box.height, box.height - soft]]) {
+  if (style.film) drawFilm(g, box, app); else for (const [from, to] of [[0, soft], [box.height, box.height - soft]]) {
     const gradient = g.createLinearGradient(0, from, 0, to); for (let i = 0; i <= 8; i++) gradient.addColorStop(i / 8, `rgb(0 0 0 / ${1 - ease(i / 8)})`);
     g.fillStyle = gradient; g.fillRect(-1, Math.min(from, to) - (from ? 0 : 1), box.width + 2, soft + 1);
   }
@@ -124,12 +146,12 @@ function drawRing(canvas, app, time) {
   g.beginPath(); g.arc(c, c, c - ring.width / 2, tail, tail + arc); g.stroke();
 }
 
-let app = 0, photo = 0, seconds = 1;
+let app = 0, photo = 0, seconds = 1, style = styles[0];
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id }) => `<div class="phone" id="${id}">
   <div class="frame"></div><div class="island"></div>
-  <div class="shot"><img alt=""><div class="lines"></div></div>
+  <div class="shot"><img alt=""><div class="lines"></div></div><canvas class="edge"></canvas>
   <div class="pill">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span>${r}</span></button>`).join('')}</div>
   <button class="ring" style="${at(730, 32, 56)}" data-act="grid" aria-label="격자"><span>${gridIcon}</span></button>
   <button class="ring shutter" style="${at(714, 152.5, 88)}" data-act="shoot" aria-label="촬영"><span></span></button>
@@ -143,10 +165,17 @@ const updates = apps.map((app) => {
   const phone = document.getElementById(app.id), find = (selector) => phone.querySelector(selector), all = (selector) => [...phone.querySelectorAll(selector)];
   const shot = find('.shot'), album = find('.album'), result = find('.result'), versionButton = find('.version');
   let version = PHOTOS[0][app.id].length - 1, ratio = '4:3', grid = true, started = 0, spin = 0, working = 0, stop = 0;
+  const drawEdge = (box) => {
+    const canvas = find('.edge'), g = canvas.getContext('2d'), all = outer(box, style), scale = 3, name = [box.width, style.name].join();
+    phone.classList.toggle('mat', !!style.film); place(canvas, all);
+    if (canvas.name === name) return;
+    canvas.name = name; canvas.width = Math.round(all.width * scale); canvas.height = Math.round(all.height * scale);
+    if (style.film) { g.scale(scale, scale); g.translate(box.x - all.x, box.y - all.y); drawFilm(g, box, app); }
+  };
   const update = () => {
     const box = finder(ratio), { plain } = PHOTOS[photo];
-    place(shot, box); place(find('.frame'), outer(box)); shot.style.setProperty('--softness', `${box.width * frame.soft}px`);
-    const edges = outer(box); Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${edges.x}px`, right: `${edges.x + edges.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
+    place(shot, box); place(find('.frame'), outer(box, style)); drawEdge(box); shot.style.setProperty('--softness', `${box.width * frame.soft}px`);
+    const edges = outer(box, style); Object.entries({ color: backdrop(plain, .24), dark: backdrop(plain, .05), left: `${edges.x}px`, right: `${edges.x + edges.width}px` }).forEach(([name, value]) => phone.style.setProperty(`--${name}`, value));
     if (shot.firstChild.src !== plain.src) shot.firstChild.src = plain.src;
     phone.classList.toggle('grid', grid);
     all('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
@@ -164,7 +193,7 @@ const updates = apps.map((app) => {
     spin = done ? 0 : requestAnimationFrame(tick);
   };
   const develop = async (picture) => {
-    const [saved] = await Promise.all([framedPhoto(picture.graded, picture.ratio), new Promise((next) => setTimeout(next, seconds * 1000))]);
+    const [saved] = await Promise.all([framedPhoto(picture.graded, picture.ratio, app, picture.style), new Promise((next) => setTimeout(next, seconds * 1000))]);
     finish({ ...picture, saved });
     const now = performance.now();
     if (!--working) stop = started + Math.ceil((now - started) / ringLength) * ringLength;
@@ -195,7 +224,7 @@ const updates = apps.map((app) => {
     if (act === 'album') { shot.querySelector('.focus')?.remove(); result.classList.remove('one'); phone.classList.add('reviewing'); }
     if (act === 'versions') phone.classList.add('choosing');
     if (act === 'shoot' && !phone.classList.contains('busy')) {
-      const picture = { graded: PHOTOS[photo][app.id][version], ratio };
+      const picture = { graded: PHOTOS[photo][app.id][version], ratio, style };
       phone.classList.add('busy'); setTimeout(() => { phone.classList.remove('busy'); develop(picture); }, 350);
       working += 1; if (!spin) { started = performance.now(); spin = requestAnimationFrame(tick); } // 도는 동안 또 찍으면 이어서 돈다
     }
@@ -212,6 +241,7 @@ const picker = (id, names, get, set) => {
 };
 const refresh = () => { apps.forEach(({ id }, i) => { document.getElementById(id).hidden = i !== app; }); updates.forEach((update) => update()); };
 const times = [.5, 1, 2];
+picker('frames', styles.map((s) => s.name), () => styles.indexOf(style), (i) => { style = styles[i]; });
 picker('apps', apps.map((a) => a.name), () => app, (i) => { app = i; });
 picker('photos', PHOTOS.map((p) => p.name), () => photo, (i) => { photo = i; });
 picker('times', times.map((t) => `처리 ${t}초`), () => times.indexOf(seconds), (i) => { seconds = times[i]; });
