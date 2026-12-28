@@ -48,7 +48,7 @@
 |---|---|
 | Swift, Xcode 프로젝트 | 1 |
 | LUT | 1, 2, 3 |
-| `film_engine.c` | 2, 3 |
+| `film_engine.c`, `lens_blur.c` | 2, 3 |
 | 화면 배치 | 1, 4 |
 
 1. **문법과 프로젝트 연결**: `node --liftoff-only Tools/check/check.js`

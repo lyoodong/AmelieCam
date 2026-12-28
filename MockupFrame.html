@@ -50,7 +50,7 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 /* 버전 선택 창. 실제 모양은 iOS가 정한다. */
 .dialog { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 21px; background: #0007; transition: opacity .2s, visibility .2s; }
 .phone:not(.choosing) .dialog { opacity: 0; visibility: hidden; }
-.dialog div { width: 360px; border-radius: 14px; overflow: hidden; background: #2c2c2e; text-align: center; transition: transform .25s; } .phone:not(.choosing) .dialog div { transform: translateY(60px); }
+.dialog div { width: 360px; border-radius: 14px; max-height: 270px; overflow: auto; background: #2c2c2e; text-align: center; transition: transform .25s; } .phone:not(.choosing) .dialog div { transform: translateY(60px); }
 .dialog p { margin: 0; padding: 10px; font-size: 13px; font-weight: 600; color: #a0a0a5; }
 .dialog button { display: block; width: 100%; height: 50px; font-size: 19px; color: #0a84ff; } .dialog p + button, .dialog button + button { border-top: 1px solid #ffffff24; } .dialog .cancel { font-weight: 600; }
 /* 찍은 사진: 목록과 크게 보기 */
@@ -134,7 +134,7 @@ document.querySelector('main').innerHTML = apps.map(({ id, a, b }) => `<div clas
   <button class="key" style="${at(keys + 52, 96, 44)}" data-act="album" aria-label="찍은 사진 보기" disabled><span class="album"></span><canvas></canvas></button>
   <button class="key mono" style="${at(keys + 104, 96, 44)}" data-act="versions"></button>
   <button class="shutter" style="${at(keys + 22, 257, 104)}" data-act="shoot" aria-label="촬영"></button>
-  <div class="dialog"><div role="dialog" aria-label="필름 버전"><p>필름 버전</p>${PHOTOS[0][id].map((_, i) => `<button data-v="${i}"></button>`).join('')}</div><div><button class="cancel">취소</button></div></div>
+  <div class="dialog"><div role="dialog" aria-label="필름 버전"><p>필름 버전</p>${PHOTOS[0][id].map((_, i) => `<button data-v="${i}"></button>`).join('')}<button data-option="배경 흐림">배경 흐림 끄기</button><button data-option="RAW">RAW 끄기</button></div><div><button class="cancel">취소</button></div></div>
   <div class="result"><div class="bar"><button class="back">‹ 찍은 사진</button><b>찍은 사진</b><button class="close">닫기</button></div><div class="list"></div><div class="large"><img alt="찍은 사진"></div></div>
 </div>`).join('');
 
@@ -174,6 +174,7 @@ const updates = apps.map((app) => {
     const button = event.target.closest('button'), act = button?.dataset.act;
     if (event.target.closest('.dialog')) {
       if (button?.dataset.v) version = +button.dataset.v;
+      if (button?.dataset.option) button.textContent = `${button.dataset.option} ${button.textContent.endsWith('끄기') ? '켜기' : '끄기'}`; // 목업에서는 글자만 바뀐다
       if (button || event.target.matches('.dialog')) phone.classList.remove('choosing');
       return update();
     }
