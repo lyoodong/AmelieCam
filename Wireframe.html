@@ -81,13 +81,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 <div id="zoom"><button id="out" aria-label="축소">−</button><output id="percent"></output><button id="in" aria-label="확대">+</button><button id="fit">전체 보기</button></div>
 <script>
 // 치수는 CameraLayout.swift와 같은 식으로 852×393pt(아이폰 15를 가로로) 기준으로 계산한다.
-const W = 852, H = 393, SAFE = { side: 59, bottom: 21 }, BAR = 0.0973, LINE = 0.0025;
+const W = 852, H = 393, SAFE = { side: 59, bottom: 21 }, BAR = 0.0973, LINE = 0.0122;
 const at = { ratio: [W - 174, H / 2], grid: [W - 94, 60], shutter: [W - 94, H / 2], album: [W - 94, H - 60], version: [W - 34, 60] };
 const finder = (ratio) => {
   const aspect = ratio === '4:3' ? 4 / 3 : 16 / 9, left = SAFE.side, right = W - 208, height = Math.min(H / (1 + 2 * BAR), (right - left + 8) / aspect), width = height * aspect;
   return { x: (left + right - width) / 2, y: (H - height) / 2, width, height };
 };
-const outer = (f) => ({ x: f.x - f.width * LINE, y: f.y - f.height * BAR, width: f.width * (1 + 2 * LINE), height: f.height * (1 + 2 * BAR) });
+const outer = (f) => ({ x: f.x - f.height * LINE, y: f.y - f.height * BAR, width: f.width + 2 * f.height * LINE, height: f.height * (1 + 2 * BAR) });
 const box = (r) => `left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.height}px`;
 const pill = (items, selected, width, style = '') => `<div class="pill" style="${style}">${items.map((item, i) => `<span class="${i === selected ? 'sel' : ''}" style="width:${width - 8}px">${item}</span>`).join('')}</div>`;
 const gridIcon = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2b2b2b" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
@@ -105,15 +105,15 @@ function camera({ ratio = '4:3', grid = true, caption = '실시간 프리뷰\n(�
     <div class="round${off}" style="${round(at.grid, 56)}"><i style="${grid ? '' : 'background:none;border:0'}">${gridIcon}</i></div>
     <div class="abs${off}" style="left:${at.version[0] - 22}px;top:${at.version[1] - 10}px;width:44px;height:20px;border:1.5px solid var(--line);border-radius:10px;font-size:11px;line-height:17px;text-align:center;font-weight:600">V6</div>${over}`, false);
 }
-const list5 = W - SAFE.side * 2, cell = (list5 - 8) / 5, saved = (x, y, width, height, inside = '') => `<div class="bars" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px"></div><div class="photo" style="left:${x}px;top:${y + height * BAR / (1 + 2 * BAR)}px;width:${width}px;height:${height / (1 + 2 * BAR)}px;border:0">${inside}</div>`;
+const list5 = W - SAFE.side * 2, cell = (list5 - 8) / 5, saved = (x, y, width, height, inside = '') => `<div class="bars" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px"></div><div class="photo" style="left:${x + height * LINE / (1 + 2 * BAR)}px;top:${y + height * BAR / (1 + 2 * BAR)}px;width:${width - 2 * height * LINE / (1 + 2 * BAR)}px;height:${height / (1 + 2 * BAR)}px;border:0">${inside}</div>`;
 const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
   ? Array.from({ length: count }, (_, i) => saved(SAFE.side + i % 5 * (cell + 2), 46 + Math.floor(i / 5) * (cell + 2), cell, cell)).join('')
   : '<div class="msg" style="color:#6a6a6a">찍은 사진이 없습니다.</div>'));
-const shown = H - 44 - SAFE.bottom, shownWidth = shown / (1 + 2 * BAR) * 4 / 3;
+const shown = H - 44 - SAFE.bottom, shownWidth = shown / (1 + 2 * BAR) * (4 / 3 + 2 * LINE);
 const pager = (over = '') => phone(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div>${saved((W - shownWidth) / 2, 45, shownWidth, shown, '<div class="cap">찍은 사진 (필터 적용)\n← 좌우로 넘기기 →</div>')}${over}`);
 
 const f43 = finder('4:3'), pins = [[f43.y + 40, f43.x + 40], [f43.y - 16, f43.x + f43.width / 2], [at.ratio[1] - 82, at.ratio[0]], [at.shutter[1] + 40, at.shutter[0] + 46], [at.album[1], at.album[0] + 50], [at.grid[1], at.grid[0] - 50], [at.version[1] - 26, at.version[0]]];
-const spec = [['프리뷰', `필터 없이 카메라 그대로 보여 준다. 필터는 찍은 사진에서만 보인다. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}, 16:9는 ${Math.round(finder('16:9').width)}×${Math.round(finder('16:9').height)}`], ['검은 프레임', '화면 위아래 여백 32를 검은 띠로 쓴다. 옆에는 아주 얇은 선만 있고, 사진 위아래 끝은 부드럽게 사라진다. 저장하는 사진에도 같은 비율로 들어간다'], ['비율 토글', '4:3과 16:9. 칸마다 44×64'], ['셔터', '지름 88. 누르면 살짝 작아진다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 처리하는 동안 상징색 띠가 둘레를 돈다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '누르면 필름 버전을 고르는 창이 뜬다. 선택을 기억한다']];
+const spec = [['프리뷰', `필터 없이 카메라 그대로 보여 준다. 필터는 찍은 사진에서만 보인다. 4:3은 ${Math.round(f43.width)}×${Math.round(f43.height)}, 16:9는 ${Math.round(finder('16:9').width)}×${Math.round(finder('16:9').height)}`], ['필름 액자', '화면 위아래 여백 32를 검은 띠로 쓰고 양옆에 4 두께의 선을 두른다. 위쪽 안쪽 선은 조금 고르지 않고, 오른쪽에 작은 홈과 주황색 글씨가 있다. 저장하는 사진에도 똑같이 들어간다'], ['비율 토글', '4:3과 16:9. 칸마다 44×64'], ['셔터', '지름 88. 누르면 살짝 작아진다'], ['찍은 사진', '지름 56. 마지막 사진을 보여 준다. 처리하는 동안 상징색 띠가 둘레를 돈다. 사진이 없으면 누를 수 없다'], ['격자', '지름 56. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '누르면 필름 버전을 고르는 창이 뜬다. 선택을 기억한다']];
 const apps = [['BDNM T&amp;O', '청록·주황', 3], ['BDNM G&amp;R', '초록·빨강', 6], ['BDNM P&amp;Y', '보라·노랑', 3]];
 
 // 화면: [번호와 이름, 열, 행, 내용]
