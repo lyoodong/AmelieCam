@@ -9,7 +9,7 @@
 | `BDNM-PNY` | BDNM P&Y | `com.bdnm.pny` | 라라랜드 1~2 (보라·노랑) |
 
 - **화면 와이어프레임**: `Wireframe.html`을 브라우저로 열기
-- **목업 프레임**: `MockupFrame.html`. 다음 촬영 화면 시안. 가로 모드 기준이고 필름 테두리까지 저장됨. 앱에는 아직 적용 전
+- **목업 프레임**: `MockupFrame.html`. 다음 촬영 화면 시안. 가로 모드 기준이고 장면 색 테두리까지 저장됨. 앱에는 아직 적용 전
 - **아이폰 앱**: Xcode 16 이상에서 `AmelieCam.xcodeproj` 열기 → 타깃마다 Team 선택 → 위쪽에서 스키마를 고르고 iOS 17 이상 실제 아이폰에서 실행
 - **앱마다 다른 것**: LUT, 아이콘(`Assets.xcassets`의 `AppIcon-…`), 이름, 번들 ID. 어느 LUT를 쓸지는 `Film.swift`가 정하고, 파일은 타깃의 Copy Bundle Resources에도 넣어야 함. 나머지 코드와 빌드 설정은 공통
 - **엔진**: `AmelieCam/film_engine.c` 하나로 촬영한 사진을 처리. PC 검사 도구도 같은 파일을 사용
