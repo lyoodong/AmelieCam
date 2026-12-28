@@ -36,10 +36,8 @@ article h2 { margin: 20px 0 0; font-size: 22px; line-height: 1.3; text-align: ce
 .gridicon { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; }
 .phone:not(.grid) .gridicon { opacity: .55; }
 .shutter { transition: transform .12s; } .shutter:active { transform: scale(.93); }
-/* 프리뷰를 화면 폭에 꽉 채운다. 16:9는 화면 맨 위부터라 토글이 프리뷰 위에 얹힌다. */
-.shot { border-radius: 0; box-shadow: none; }
-.pill { z-index: 1; transition: background .25s; }
-.phone.tall .pill { background: #0000006b; }
+/* 프리뷰 양 끝을 아래 버튼(좌우 32)과 한 줄로 맞춘다. 두 비율의 폭이 같다. */
+.shot { border-radius: 0; }
 .shutter canvas { position: absolute; inset: 0; width: 88px; height: 88px; pointer-events: none; }
 </style>
 </head>
@@ -80,7 +78,7 @@ document.querySelector('main').innerHTML = apps.map(({ id, name }) => {
   const image = IMAGES[id];
   return `<article><div class="phone" id="${id}">
     <div class="shot"><img class="on" src="${image.src}" alt=""><div class="lines"></div></div>
-    <div class="pill" style="left:132.5px;top:644px">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span style="width:56px">${r}</span></button>`).join('')}</div>
+    <div class="pill" style="left:132.5px;top:656px">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span style="width:56px">${r}</span></button>`).join('')}</div>
     <div class="ring" style="${at(32, 730, 56)}"><span class="album"></span></div>
     <button class="ring shutter" style="${at(152.5, 714, 88)};padding:7px" data-act="shoot" aria-label="촬영"><span style="background:#fff"></span><canvas></canvas></button>
     <button class="ring" style="${at(305, 730, 56)}" data-act="grid" aria-label="격자"><span style="background:#ffffff2e">${gridIcon}</span></button>
@@ -91,9 +89,9 @@ for (const app of apps) {
   const phone = document.getElementById(app.id), image = IMAGES[app.id], shot = phone.querySelector('.shot'), canvas = phone.querySelector('canvas'), album = phone.querySelector('.album');
   let ratio = '4:3', grid = false, started = 0, frame = 0;
   const update = () => {
-    const tall = ratio === '16:9', width = 393, height = tall ? width * 16 / 9 : width * 4 / 3;
-    Object.assign(shot.style, { left: 0, top: tall ? 0 : '90px', width: `${width}px`, height: `${height}px` });
-    phone.classList.toggle('grid', grid); phone.classList.toggle('tall', tall);
+    const width = 393 - 32 * 2, height = width * (ratio === '4:3' ? 4 / 3 : 16 / 9);
+    Object.assign(shot.style, { left: '32px', top: `${(59 + 656 - 12 - height) / 2}px`, width: `${width}px`, height: `${height}px` });
+    phone.classList.toggle('grid', grid);
     phone.querySelectorAll('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
   };
   const tick = (now) => {
