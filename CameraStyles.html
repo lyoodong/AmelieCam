@@ -43,6 +43,11 @@ dt { font-weight: 600; } dd { margin: 0; }
 .phone:not(.grid) .gridicon { opacity: .55; }
 .shutter { transition: transform .12s; } .shutter:active { transform: scale(.93); }
 
+/* 필름 게이트 */
+.s-gate .shot { border-radius: 0; box-shadow: none; }
+.gate { pointer-events: none; transition: width .25s, height .25s, left .25s, top .25s; filter: drop-shadow(0 8px 14px #0006); }
+.gate svg { display: block; width: 100%; height: 100%; }
+
 /* 바코드 다이얼 */
 .dial { left: 0; right: 0; top: 602px; height: 66px; overflow: hidden; cursor: grab; touch-action: none; mask-image: linear-gradient(90deg, transparent, #000 22% 78%, transparent); }
 .dial .bars { position: absolute; top: 0; left: calc(50% - 75px - var(--v) * 150px); display: flex; height: 100%; transition: left .3s cubic-bezier(.2, .9, .3, 1.1); }
@@ -117,6 +122,20 @@ const bars = (from, to, id, height) => { let x = 0; const total = widths.reduce(
 const blend = (a, b, t) => `color-mix(in srgb, ${b} ${Math.round(t * 100)}%, ${a})`;
 const angle = (i, n, step) => (i - (n - 1) / 2) * step;
 
+// 영사기 필름 창. 구도를 가리지 않게 테두리는 프리뷰 바깥으로 두르고, 안쪽 선만 최대 2.3px 완만하게 휘어 들어온다.
+const edge = 9;
+const gate = (w, h) => {
+  const r = 13, total = 2 * (w + h) - 8 * r + 2 * Math.PI * r, points = []; let s = 0;
+  const add = (x, y, a) => { const t = 2 * Math.PI * s / total, d = 1.2 + .7 * Math.sin(3 * t + 1) + .22 * Math.sin(17 * t) + .1 * Math.sin(61 * t + 2); points.push(`${(x - Math.cos(a) * d).toFixed(2)} ${(y - Math.sin(a) * d).toFixed(2)}`); };
+  [[w - r, r], [w - r, h - r], [r, h - r], [r, r]].forEach(([cx, cy], i) => {
+    const from = (i - 1) * Math.PI / 2, to = from + Math.PI / 2, length = (i % 2 ? w : h) - 2 * r;
+    for (let k = 0; k < 8; k++) { const a = from + (to - from) * k / 8; add(cx + r * Math.cos(a), cy + r * Math.sin(a), a); s += r * Math.PI / 16; }
+    for (let k = 0; k < length; k += 2) { add(cx + r * Math.cos(to) - Math.sin(to) * k, cy + r * Math.sin(to) + Math.cos(to) * k, to); s += 2; }
+  });
+  const inner = `M${points.join('L')}Z`;
+  return `<svg viewBox="${-edge} ${-edge} ${w + 2 * edge} ${h + 2 * edge}" preserveAspectRatio="none" aria-hidden="true"><path d="${inner}" fill="none" stroke="#ff7a45" stroke-opacity=".22" stroke-width="3" style="filter:blur(1px)"/><path fill="#080707" fill-rule="evenodd" d="M${5 - edge} ${-edge}H${w + edge - 5}q5 0 5 5V${h + edge - 5}q0 5-5 5H${5 - edge}q-5 0-5-5V${5 - edge}q0-5 5-5Z${inner}"/></svg>`;
+};
+
 // area: 프리뷰가 들어갈 자리 [왼쪽, 위, 폭, 높이]. 프리뷰는 이 안에서 비율에 맞춰 가운데 놓인다.
 const styles = [
   { id: 'now', name: '지금 화면', text: '비교용으로 그대로 옮겼습니다.', good: '군더더기 없이 단정함', bad: '버튼이 모두 회색이라 BDNM만의 인상이 약함', area: [20, 123, 353, 515],
@@ -125,6 +144,8 @@ const styles = [
       <div class="ring" style="${at(32, 730, 56)}">${album('width:48px;height:48px;border-radius:50%')}</div>
       <button class="ring shutter" style="${at(152.5, 714, 88)};padding:7px" data-act="shoot" aria-label="촬영"><span style="background:#fff"></span></button>
       <button class="ring" style="${at(305, 730, 56)}" data-act="grid" aria-label="격자"><span style="background:#ffffff2e">${gridIcon}</span></button>` },
+  { id: 'gate', name: '필름 게이트', text: '지금 화면에 영사기 필름 창 같은 검은 테두리만 둘렀습니다. 사진에는 저장되지 않는 화면 장식입니다.', good: '배치를 그대로 두고 영화 느낌만 더함', bad: '어두운 장면에서는 테두리가 잘 안 보임', area: [20, 123, 353, 515],
+    html: (n) => `<div class="gate"></div>${styles[0].html(n)}` },
   { id: 'dial', name: '바코드 다이얼', text: '앱 아이콘의 바코드가 버전 다이얼이 됩니다. 엄지로 좌우로 밀면 필름이 바뀝니다.', good: '아이콘과 화면이 한 브랜드로 이어지고 전부 엄지가 닿음', bad: '다이얼인 줄 처음에는 모를 수 있음', area: [20, 62, 353, 480],
     html: (n, c) => `<div class="big" style="left:24px;top:547px" data-t="v"></div><div class="texts" style="right:16px;top:547px">${ratios((r) => r)}</div>
       <div class="dial"><div class="bars">${each(n, (i) => `<div class="seg" data-seg="${i}">${bars(blend(c.a, c.b, i / n), blend(c.a, c.b, (i + 1) / n), `d${i}`, 40)}</div>`)}</div></div><div class="needle"></div>
@@ -164,7 +185,7 @@ function build() {
   const c = apps[app], shots = IMAGES[app], n = shots.length;
   main.innerHTML = styles.map((s) => `<article><div class="phone s-${s.id}" id="${s.id}" style="--a:${c.a};--b:${c.b}">${s.frame ? s.html(n, c).replace('<div class="paper">', '<div class="paper"><div class="shot"></div>') : `${s.id === 'body' ? s.html(n, c).replace('</div>', '</div><div class="shot"></div>') : `<div class="shot"></div>${s.html(n, c)}`}`}</div><h2>${s.name}</h2><p>${s.text}</p><dl><dt>장점</dt><dd>${s.good}</dd><dt>단점</dt><dd>${s.bad}</dd></dl></article>`).join('');
   for (const s of styles) {
-    state[s.id] = { v: n - 1, r: state[s.id]?.r ?? '4:3', grid: state[s.id]?.grid ?? s.id === 'now' };
+    state[s.id] = { v: n - 1, r: state[s.id]?.r ?? '4:3', grid: state[s.id]?.grid ?? ['now', 'gate'].includes(s.id) };
     const phone = document.getElementById(s.id), shot = phone.querySelector('.shot');
     shot.innerHTML = shots.map((image) => `<img src="${image.src}" alt="">`).join('') + '<div class="lines"></div>';
     phone.querySelector('.album').style.backgroundImage = `url(${shots[n - 1].src})`;
@@ -177,6 +198,8 @@ function update(s) {
   let [x, y, w, h] = s.area; const aspect = now.r === '4:3' ? 3 / 4 : 9 / 16, height = Math.min(w / aspect, h, 486), width = height * aspect;
   if (s.frame) { x -= 24; y -= 62; }
   Object.assign(shot.style, { left: `${s.right ? x + w - width : x + (w - width) / 2}px`, top: `${y + (h - height) / 2}px`, width: `${width}px`, height: `${height}px` });
+  const frame = phone.querySelector('.gate');
+  if (frame) { Object.assign(frame.style, { left: `${x + (w - width) / 2 - edge}px`, top: `${y + (h - height) / 2 - edge}px`, width: `${width + 2 * edge}px`, height: `${height + 2 * edge}px` }); frame.innerHTML = gate(width, height); }
   phone.style.setProperty('--v', now.v); phone.style.setProperty('--turn', `${angle(now.v, n, s.step ?? 0)}deg`);
   phone.style.setProperty('--top', shots[now.v].top); phone.style.setProperty('--bottom', shots[now.v].bottom);
   phone.classList.toggle('grid', now.grid);
