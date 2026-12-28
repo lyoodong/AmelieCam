@@ -42,7 +42,7 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .phone:not(.grid) .gridicon { opacity: .55; } .phone:not(.grid) [data-act=grid] span { background: none; }
 .shutter { padding: 7px; transition: transform .12s; } .shutter:active { transform: scale(.92); } .shutter > span { background: #fff; }
 .shutter canvas { position: absolute; inset: 0; width: 88px; height: 88px; pointer-events: none; }
-.drop { left: 506px; top: 213px; width: 300px; height: 180px; pointer-events: none; }
+.drop { left: 546px; top: 243px; width: 260px; height: 150px; pointer-events: none; }
 .version { left: 790px; top: 43px; width: 56px; height: 34px; } .version span { display: block; width: 44px; margin: auto; border-radius: 10px; background: #ffffff1f; color: #fff9; font-size: 11px; font-weight: 600; line-height: 20px; }
 /* 버전 선택 창. 실제 모양은 iOS가 정한다. */
 .dialog { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 21px; background: #0007; transition: opacity .2s, visibility .2s; }
@@ -78,11 +78,11 @@ const apps = [
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
 
-// 검은 프레임. 참고 사진을 재서 정했다. 모두 사진 폭에 대한 비율이고, 16:9 사진이면 프레임까지 합쳐 4:3이 된다.
-const frame = { bar: .096, side: .0025, soft: .012 };
-// 프리뷰의 자리(pt). 프레임까지 합친 높이는 329로 고정한다.
-const finder = (ratio) => { const slope = ratio === '4:3' ? 3 / 4 : 9 / 16, width = 329 / (slope + frame.bar * 2), height = width * slope; return { x: 352 - width / 2, y: (393 - height) / 2, width, height }; };
-const outer = (box) => ({ x: box.x - box.width * frame.side, y: box.y - box.width * frame.bar, width: box.width * (1 + frame.side * 2), height: box.height + box.width * frame.bar * 2 });
+// 검은 프레임. 위아래 여백 32를 그대로 띠로 쓴다. 좌우 선과 부드러운 끝은 참고 사진을 재서 정했고, 사진 폭에 대한 비율이다.
+const frame = { bar: 32, side: .0025, soft: .012 };
+// 프리뷰의 자리(pt)
+const finder = (ratio) => { const height = 393 - frame.bar * 2, width = height * (ratio === '4:3' ? 4 / 3 : 16 / 9); return { x: 352 - width / 2, y: frame.bar, width, height }; };
+const outer = (box) => ({ x: box.x - box.width * frame.side, y: box.y - frame.bar, width: box.width * (1 + frame.side * 2), height: box.height + frame.bar * 2 });
 const place = (element, box) => Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
 // 앱의 Backdrop.swift와 같은 계산. 장면에서 뽑은 색의 밝기만 바꾼다.
 const tint = (mean, brightness) => `rgb(${mean.map((v) => (v * brightness / Math.max(...mean, .01) * 255).toFixed(1)).join(' ')})`;
@@ -121,7 +121,7 @@ function drawRing(canvas, app, time) {
 
 // 물방울. 앱에는 아직 없다. 처리하는 동안 프리뷰 오른쪽에 맺혀 있다가, 끝나는 순간 떨어져 나가 결과 버튼과 합쳐진다.
 // 프리뷰, 방울, 버튼을 부드러운 합집합(smin)으로 이어 액체처럼 붙고 끊어진다. 길이는 pt, 시간은 초.
-const drop = { left: 506, top: 213, width: 300, height: 180, scale: 2, x: 758, y: 333, radius: 24, rim: 28, fly: .34, settle: .5, least: .3, strip: 80 };
+const drop = { left: 546, top: 243, width: 260, height: 150, scale: 2, x: 758, y: 333, radius: 24, rim: 28, fly: .34, settle: .5, least: .3, strip: 80 };
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
 // 지금 방울의 위치와 모양. start: 처리 시작, done: 처리가 끝난 때(없으면 아직 처리 중), box: 프리뷰.
 function dropState(job, now, box) {
