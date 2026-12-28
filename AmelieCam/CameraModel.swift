@@ -20,6 +20,8 @@ final class CameraModel: ObservableObject {
 
     /// 버전이 늘어나면 키가 바뀌어 새 버전부터 보여 준다.
     private static let versionKey = "versionOf\(Film.luts.count)"
+    private static let blurKey = "blursBackground"
+    private static let rawKey = "usesRAW"
     private nonisolated static let thumbnailEdge = 320
 
     let preview: PreviewView
@@ -45,6 +47,8 @@ final class CameraModel: ObservableObject {
         if let saved = UserDefaults.standard.object(forKey: Self.versionKey) as? Int, Film.luts.indices.contains(saved) {
             shot.version = saved
         }
+        shot.blursBackground = UserDefaults.standard.object(forKey: Self.blurKey) as? Bool ?? true
+        shot.usesRAW = UserDefaults.standard.object(forKey: Self.rawKey) as? Bool ?? true
         self.shot = shot
         let previewRatio = PreviewRatio(shot.ratio)
         self.previewRatio = previewRatio
@@ -52,11 +56,11 @@ final class CameraModel: ObservableObject {
 
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다. 필터는 촬영한 사진에만 입힌다.
         var lastSample = 0.0
-        service.onFrame = { [weak self, weak preview, weak backdrop] image in
+        service.onFrame = { [weak self, weak preview, weak backdrop] image, field in
             let now = ProcessInfo.processInfo.systemUptime
             let samplesBackdrop = now - lastSample >= Backdrop.interval
             if samplesBackdrop { lastSample = now }
-            guard let frame = processor.preview(image, ratio: previewRatio.get(),
+            guard let frame = processor.preview(image, field: field, ratio: previewRatio.get(),
                                                 samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
@@ -70,13 +74,14 @@ final class CameraModel: ObservableObject {
             DispatchQueue.main.async { self?.isBusy = false }
         }
         let photoQueue = self.photoQueue
-        service.onPhoto = { [weak self] result, shot in
+        service.onPhoto = { [weak self] result, info in
             photoQueue.async {
-                let outcome = Self.develop(result, shot: shot, processor: processor)
+                let outcome = Self.develop(result, info: info, processor: processor)
                 let thumbnail = (try? outcome.get()).flatMap { PhotoStore.image(for: $0, longEdge: Self.thumbnailEdge) }
                 DispatchQueue.main.async { self?.finish(outcome, thumbnail: thumbnail) }
             }
         }
+        photoQueue.async { processor.prepare() } // 첫 사진이 늦지 않게 거리 추정 모델을 미리 불러온다
         refreshThumbnail()
     }
 
@@ -119,6 +124,16 @@ final class CameraModel: ObservableObject {
         UserDefaults.standard.set(version, forKey: Self.versionKey)
     }
 
+    func toggleBlur() {
+        shot.blursBackground.toggle()
+        UserDefaults.standard.set(shot.blursBackground, forKey: Self.blurKey)
+    }
+
+    func toggleRAW() {
+        shot.usesRAW.toggle()
+        UserDefaults.standard.set(shot.usesRAW, forKey: Self.rawKey)
+    }
+
     /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.
     func remove(_ photo: SavedPhoto) -> Bool {
         guard (try? PhotoStore.remove(photo)) != nil else { return false }
@@ -131,6 +146,7 @@ final class CameraModel: ObservableObject {
     func focus(at location: CGPoint) -> Bool {
         guard status == .ready, let point = preview.imagePoint(at: location) else { return false }
         service.focus(at: point)
+        shot.focus = point
         return true
     }
 
@@ -156,7 +172,10 @@ final class CameraModel: ObservableObject {
         if let subjectObserver { NotificationCenter.default.removeObserver(subjectObserver) }
         subjectObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: device, queue: .main
-        ) { [service] _ in service.resetFocus() }
+        ) { [weak self, service] _ in
+            service.resetFocus()
+            DispatchQueue.main.async { self?.shot.focus = nil }
+        }
     }
 
     /// 배경색을 뽑을 때마다 촬영 정보도 새로 읽는다. 카메라가 쉬는 동안에는 읽지 않는다.
@@ -201,11 +220,11 @@ final class CameraModel: ObservableObject {
     }
 
     /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장 → 앱 안 목록에 추가.
-    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, shot: ShotSettings,
+    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, info: CaptureInfo,
                                             processor: FilmGradeProcessor) -> Result<SavedPhoto, DevelopError> {
         guard case .success(let photo) = result else { return .failure(.capture) }
         guard let data = photo.fileDataRepresentation(),
-              let output = processor.encodePhoto(data, metadata: photo.metadata, shot: shot) else {
+              let output = processor.encodePhoto(data, isRAW: photo.isRawPhoto, metadata: photo.metadata, info: info) else {
             return .failure(.process)
         }
 

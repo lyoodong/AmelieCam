@@ -4,9 +4,11 @@
 사용법: python3 Tools/check/engine.py
 1. 모든 LUT의 최대 계단(이웃 격자점 차이, 크면 색 경계가 얼룩진다)과 회색 밝기 역전
 2. 메모리·정의되지 않은 동작 검사를 켠 엔진으로 모든 LUT 실행 (gcc 필요)
+3. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
 """
 import pathlib
 import random
+import struct
 import subprocess
 import sys
 import tempfile
@@ -63,4 +65,22 @@ with tempfile.TemporaryDirectory() as name:
             if run.returncode:
                 report(False, f"{lut.stem} {ratio}: {run.stderr[:600]}")
     report(not failed, "메모리·정의되지 않은 동작 검사")
+
+    # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 큰 사진은 줄여서 흐리는 길을 지난다.
+    subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app,
+                    here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)
+    depth = folder / "depth.f32"
+    depth.write_bytes(b"".join(struct.pack("<f", 5.0 if x < 20 else 1.0) for _ in range(30) for x in range(40)))
+    for width, height in ((480, 360), (1700, 1275), (900, 1200)):
+        stripes = bytes(value for x in range(width) for value in ((230,) * 3 if x // 6 % 2 else (20,) * 3) + (255,)) * height
+        source.write_bytes(stripes)
+        run = subprocess.run([folder / "blur", source, str(width), str(height), depth, "40", "30", folder / "blur.out",
+                              "0.25", "0.5"], capture_output=True, text=True)
+        if run.returncode:
+            report(False, f"배경 흐림 {width}x{height}: {run.stderr[:600]}")
+            continue
+        line = (folder / "blur.out").read_bytes()[height // 2 * width * 4:][:width * 4:4]
+        near, far = line[width // 8:width * 3 // 8], line[width * 5 // 8:width * 7 // 8]
+        report(near == stripes[:width * 4:4][width // 8:width * 3 // 8] and max(far) - min(far) < 105,
+               f"배경 흐림 {width}x{height}: 초점 안 차이 0이어야 함, 초점 밖 줄무늬 대비 210 → {max(far) - min(far)}")
 sys.exit(failed)

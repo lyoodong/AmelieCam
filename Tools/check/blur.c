@@ -1,0 +1,44 @@
+// 앱의 배경 흐림을 명령줄에서 돌린다. engine.py가 컴파일해서 쓴다.
+// 사용법: blur 입력.rgba 폭 높이 거리.f32 폭 높이 출력.rgba 초점x 초점y [초점x 초점y]...
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+#include "lens_blur.h"
+
+static void *read_file(const char *path, size_t size) {
+    FILE *file = fopen(path, "rb");
+    void *data = malloc(size);
+    if (!file || !data || fread(data, 1, size, file) != size) exit(3);
+    fclose(file);
+    return data;
+}
+
+int main(int count, char **args) {
+    if (count < 10 || count % 2) return 1;
+    int width = atoi(args[2]), height = atoi(args[3]), depth_width = atoi(args[5]), depth_height = atoi(args[6]);
+    size_t size = (size_t)width * (size_t)height * 4;
+    uint8_t *source = read_file(args[1], size), *result = malloc(size);
+    float *depth = read_file(args[4], (size_t)depth_width * (size_t)depth_height * sizeof(float));
+    int points = (count - 8) / 2;
+    lb_point *focus = malloc((size_t)points * sizeof(lb_point));
+    for (int i = 0; i < points; i++) focus[i] = (lb_point){(float)atof(args[8 + i * 2]), (float)atof(args[9 + i * 2])};
+    clock_t start = clock();
+    lb_job *job = lb_create(source, width, height, depth, depth_width, depth_height, focus, points, result);
+    if (!job) return 4;
+    fprintf(stderr, "준비 %.0fms", (double)(clock() - start) * 1000 / CLOCKS_PER_SEC);
+    for (int pass = 0; pass < lb_pass_count(); pass++) {
+        start = clock();
+        lb_run(job, pass, 0, lb_pass_rows(job, pass));
+        fprintf(stderr, ", 패스 %d %.0fms", pass, (double)(clock() - start) * 1000 / CLOCKS_PER_SEC);
+    }
+    fprintf(stderr, "\n");
+    lb_destroy(job);
+    FILE *file = fopen(args[7], "wb");
+    if (!file || fwrite(result, 1, size, file) != size || fclose(file)) return 5;
+    free(source);
+    free(result);
+    free(depth);
+    free(focus);
+    return 0;
+}

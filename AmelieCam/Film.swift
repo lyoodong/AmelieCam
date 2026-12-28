@@ -27,6 +27,12 @@ struct ShotSettings {
     var ratio: FrameRatio = .tall
     /// `Film.luts`에서의 위치. 처음에는 최신 버전을 쓴다.
     var version = Film.luts.count - 1
+    /// 초점 밖을 렌즈처럼 흐린다.
+    var blursBackground = true
+    /// 아이폰이 보정하기 전의 RAW로 찍는다.
+    var usesRAW = true
+    /// 눌러서 초점을 맞춘 곳. 카메라 화면 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
+    var focus: CGPoint?
 }
 
 /// 뷰파인더와 저장하는 사진의 화면비.

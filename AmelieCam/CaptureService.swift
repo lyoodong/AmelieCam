@@ -2,12 +2,22 @@ import AudioToolbox
 import AVFoundation
 import CoreImage
 
+/// 찍는 순간의 설정과 카메라 상태.
+struct CaptureInfo {
+    var shot = ShotSettings()
+    /// 카메라 화면을 바로 세우려고 시계 방향으로 돌린 각도.
+    var angle: CGFloat = 0
+    /// 카메라 화면의 폭에서 35mm 화각이 차지하는 비율.
+    var field: CGFloat = 1
+}
+
 /// AVCaptureSession 담당. 세션 관련 작업은 모두 sessionQueue에서 수행한다.
 final class CaptureService: NSObject, @unchecked Sendable {
     enum CaptureError: Error { case cameraUnavailable }
 
-    var onFrame: ((CIImage) -> Void)?
-    var onPhoto: ((Result<AVCapturePhoto, Error>, ShotSettings) -> Void)?
+    /// 카메라 화면과, 35mm 화각이 차지하는 비율.
+    var onFrame: ((CIImage, CGFloat) -> Void)?
+    var onPhoto: ((Result<AVCapturePhoto, Error>, CaptureInfo) -> Void)?
     var onCaptureFinished: (() -> Void)?
 
     private let session = AVCaptureSession()
@@ -16,7 +26,9 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private let sessionQueue = DispatchQueue(label: "camera.session")
     private let videoQueue = DispatchQueue(label: "camera.video", qos: .userInteractive)
     private var input: AVCaptureDeviceInput?
-    private var pendingShot = ShotSettings()
+    private var pending = CaptureInfo()
+    /// 세션을 시작하기 전에 한 번만 정한다.
+    private var field: CGFloat = 1
     /// 이번 촬영의 결과를 넘겼으면 true.
     private var isDelivered = false
 
@@ -41,19 +53,17 @@ final class CaptureService: NSObject, @unchecked Sendable {
     func capture(_ shot: ShotSettings, rotationAngle: CGFloat) {
         sessionQueue.async { [self] in
             guard session.isRunning, let connection = photoOutput.connection(with: .video), connection.isActive else {
-                onPhoto?(.failure(CaptureError.cameraUnavailable), shot)
+                onPhoto?(.failure(CaptureError.cameraUnavailable), CaptureInfo(shot: shot))
                 onCaptureFinished?()
                 return
             }
             if connection.isVideoRotationAngleSupported(rotationAngle) {
                 connection.videoRotationAngle = rotationAngle
             }
-            pendingShot = shot
+            pending = CaptureInfo(shot: shot, angle: rotationAngle, field: field)
             isDelivered = false
 
-            let settings = photoOutput.availablePhotoCodecTypes.contains(.hevc)
-                ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-                : AVCapturePhotoSettings()
+            let settings = makeSettings(usesRAW: shot.usesRAW)
             settings.photoQualityPrioritization = .speed // 다중 프레임 합성·강한 샤프닝 최소화
             settings.flashMode = .off
             if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
@@ -61,6 +71,18 @@ final class CaptureService: NSObject, @unchecked Sendable {
             }
             photoOutput.capturePhoto(with: settings, delegate: self)
         }
+    }
+
+    private func makeSettings(usesRAW: Bool) -> AVCapturePhotoSettings {
+        // RAW를 지원하지 않는 기기에서는 보통 사진으로 찍는다.
+        if usesRAW, let raw = photoOutput.availableRawPhotoPixelFormatTypes.first(where: {
+            AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
+        }) {
+            return AVCapturePhotoSettings(rawPixelFormatType: raw)
+        }
+        return photoOutput.availablePhotoCodecTypes.contains(.hevc)
+            ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+            : AVCapturePhotoSettings()
     }
 
     /// `point`는 가로 프리뷰 이미지 기준 0~1 좌표(좌상단 원점). 센서 좌표와 같다.
@@ -106,6 +128,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     }
 
     /// 하이라이트 보호용 -0.3EV와 35mm 환산 화각.
+    /// 카메라 줌을 쓰면 RAW를 찍을 때 앱이 종료되므로, 화각은 비율만 정해 두고 받은 이미지를 잘라서 맞춘다.
     private func applyFilmDefaults(to device: AVCaptureDevice) {
         guard (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
@@ -117,8 +140,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         let halfFOV = CGFloat(device.activeFormat.videoFieldOfView) * .pi / 360
         guard halfFOV > 0 else { return }
         let equivalentFocalLength = 18 / tan(halfFOV)
-        let zoom = max(35 / equivalentFocalLength, device.minAvailableVideoZoomFactor)
-        device.videoZoomFactor = min(zoom, device.maxAvailableVideoZoomFactor)
+        field = min(1, equivalentFocalLength / 35)
     }
 
     private func setPointOfInterest(_ point: CGPoint, on device: AVCaptureDevice, monitorChanges: Bool) {
@@ -148,7 +170,7 @@ extension CaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        onFrame?(CIImage(cvPixelBuffer: buffer))
+        onFrame?(CIImage(cvPixelBuffer: buffer), field)
     }
 }
 
@@ -173,9 +195,9 @@ extension CaptureService: AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         isDelivered = true
         if let error {
-            onPhoto?(.failure(error), pendingShot)
+            onPhoto?(.failure(error), pending)
         } else {
-            onPhoto?(.success(photo), pendingShot)
+            onPhoto?(.success(photo), pending)
         }
     }
 
@@ -184,7 +206,7 @@ extension CaptureService: AVCapturePhotoCaptureDelegate {
         // 사진 없이 끝난 촬영도 알려야 처리 중 표시가 멈춘다.
         if !isDelivered {
             isDelivered = true
-            onPhoto?(.failure(error ?? CaptureError.cameraUnavailable), pendingShot)
+            onPhoto?(.failure(error ?? CaptureError.cameraUnavailable), pending)
         }
         onCaptureFinished?()
     }

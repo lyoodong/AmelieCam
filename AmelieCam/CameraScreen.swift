@@ -75,6 +75,9 @@ struct CameraScreen: View {
                     model.select(version: version)
                 }
             }
+            // 임시: 새 질감을 따로따로 비교해 보는 스위치
+            Button(model.shot.blursBackground ? "배경 흐림 끄기" : "배경 흐림 켜기") { model.toggleBlur() }
+            Button(model.shot.usesRAW ? "RAW 끄기" : "RAW 켜기") { model.toggleRAW() }
             Button("취소", role: .cancel) {}
         }
     }

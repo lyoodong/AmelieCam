@@ -1,0 +1,365 @@
+#include "lens_blur.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+// film_engine.c와 같은 이유로 곱셈-덧셈 융합을 끈다.
+#pragma STDC FP_CONTRACT OFF
+
+enum { WORK_SIZE = 1024, TILE = 16, EDGE_RADIUS = 6, FOCUS_RADIUS = 14, PASS_COUNT = 2 };
+
+static const float MAX_BLUR = 0.013f;   // 가장 큰 흐림 원의 반지름. 긴 변에 대한 비율
+static const float BLUR_GAIN = 2.2f;    // 거리 차이가 흐림으로 바뀌는 빠르기
+static const float IN_FOCUS = 0.045f;   // 초점에서 이만큼 벗어난 것까지는 선명하다
+static const float EDGE_DETAIL = 4e-4f; // 작을수록 거리의 경계가 사진의 윤곽을 바짝 따라간다
+static const float GLINT = 0.75f;       // 하얗게 잘린 빛을 되살려 빛망울이 맺히게 하는 정도
+
+typedef struct {
+    int32_t x, y;
+    float length;
+} offset;
+
+struct lb_job {
+    const uint8_t *src;
+    uint8_t *dst;
+    int32_t width, height;
+    int32_t factor, gw, gh; // 흐림을 계산하는 축소 배율과 크기
+    float far_edge, near_edge, radius;
+    float *color;           // 축소한 선형 RGB
+    float *depth, *circle;  // 다듬은 거리, 흐림 원의 반지름(축소 픽셀)
+    float *slope, *base;    // 거리 = slope × 밝기 + base. 원본 크기에서 거리의 경계를 다시 만든다
+    float *blurred;         // 흐린 RGB와, 앞의 흐린 것이 덮은 정도
+    float *reach;           // 타일 둘레에서 가장 큰 흐림 원
+    int32_t tw, th;
+    offset *offsets;
+    int32_t offset_count;
+};
+
+static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+static inline float minf(float a, float b) { return a < b ? a : b; }
+static inline float maxf(float a, float b) { return a > b ? a : b; }
+static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
+static inline float smooth(float lo, float hi, float v) {
+    float t = clamp01((v - lo) / (hi - lo));
+    return t * t * (3 - 2 * t);
+}
+
+static inline float brightness(const uint8_t *p) {
+    return (0.30f * (float)p[0] + 0.59f * (float)p[1] + 0.11f * (float)p[2]) * (1.0f / 255);
+}
+
+// 화면의 값을 제곱해 빛의 양으로 쓴다. 되돌리는 제곱근은 IEEE 754가 결과를 고정한다.
+static inline float light(uint8_t v) {
+    float s = (float)v * (1.0f / 255);
+    s *= s;
+    return s / (1 + (1 - GLINT) * GLINT - GLINT * s);
+}
+
+static inline float unlight(float v) { return v * (1 + (1 - GLINT) * GLINT) / (1 + GLINT * v); }
+
+void lb_shrink(const uint8_t *src, int32_t src_width, int32_t src_height,
+               uint8_t *dst, int32_t row_bytes, int32_t width, int32_t height) {
+    for (int32_t row = 0; row < height; row++) {
+        int32_t y0 = (int32_t)((int64_t)row * src_height / height), y1 = (int32_t)((int64_t)(row + 1) * src_height / height);
+        if (y1 <= y0) y1 = y0 + 1;
+        uint8_t *out = dst + (size_t)row * (size_t)row_bytes;
+        for (int32_t column = 0; column < width; column++, out += 4) {
+            int32_t x0 = (int32_t)((int64_t)column * src_width / width), x1 = (int32_t)((int64_t)(column + 1) * src_width / width);
+            if (x1 <= x0) x1 = x0 + 1;
+            uint32_t sum[3] = {0, 0, 0}, count = (uint32_t)((x1 - x0) * (y1 - y0));
+            for (int32_t sy = y0; sy < y1; sy++) {
+                const uint8_t *p = src + ((size_t)sy * (size_t)src_width + (size_t)x0) * 4;
+                for (int32_t sx = x0; sx < x1; sx++, p += 4) for (int c = 0; c < 3; c++) sum[c] += p[c];
+            }
+            for (int c = 0; c < 3; c++) out[2 - c] = (uint8_t)((sum[c] + count / 2) / count);
+            out[3] = 255;
+        }
+    }
+}
+
+typedef struct {
+    int32_t i0, i1;
+    float f;
+} position;
+
+// 크기가 다른 면에서의 위치. 픽셀 중심 기준, 가장자리는 고정.
+static inline position locate(int32_t v, float scale, int32_t size) {
+    float p = ((float)v + 0.5f) * scale - 0.5f;
+    p = p < 0 ? 0 : minf(p, (float)(size - 1));
+    position r = {(int32_t)p, 0, 0};
+    r.i1 = r.i0 + 1 < size ? r.i0 + 1 : r.i0;
+    r.f = p - (float)r.i0;
+    return r;
+}
+
+static inline float sample(const float *r0, const float *r1, int32_t stride, position x, float fy) {
+    float a = r0[x.i0 * stride] + (r0[x.i1 * stride] - r0[x.i0 * stride]) * x.f;
+    float b = r1[x.i0 * stride] + (r1[x.i1 * stride] - r1[x.i0 * stride]) * x.f;
+    return a + (b - a) * fy;
+}
+
+// 둘레 (2r+1)²의 평균. sums는 (w+1)×(h+1).
+static void box_mean(const float *in, float *out, double *sums, int32_t w, int32_t h, int32_t r) {
+    size_t span = (size_t)w + 1;
+    memset(sums, 0, span * sizeof(double));
+    for (int32_t y = 0; y < h; y++) {
+        double line = 0;
+        double *row = sums + (size_t)(y + 1) * span;
+        row[0] = 0;
+        for (int32_t x = 0; x < w; x++) {
+            line += in[(size_t)y * w + x];
+            row[x + 1] = row[x + 1 - (int64_t)span] + line;
+        }
+    }
+    for (int32_t y = 0; y < h; y++) {
+        int32_t y0 = clampi(y - r, 0, h), y1 = clampi(y + r + 1, 0, h);
+        const double *top = sums + (size_t)y0 * span, *bottom = sums + (size_t)y1 * span;
+        for (int32_t x = 0; x < w; x++) {
+            int32_t x0 = clampi(x - r, 0, w), x1 = clampi(x + r + 1, 0, w);
+            out[(size_t)y * w + x] = (float)((bottom[x1] - top[x1] - bottom[x0] + top[x0]) / ((x1 - x0) * (y1 - y0)));
+        }
+    }
+}
+
+// 거리의 경계를 사진의 윤곽에 맞춘다(가이드 필터).
+static int refine_depth(lb_job *j, const float *guide) {
+    const int32_t w = j->gw, h = j->gh;
+    const size_t n = (size_t)w * (size_t)h;
+    float *work = malloc(n * 5 * sizeof(float));
+    double *sums = malloc(((size_t)w + 1) * ((size_t)h + 1) * sizeof(double));
+    if (!work || !sums) {
+        free(work);
+        free(sums);
+        return 0;
+    }
+    float *mean_g = work, *mean_d = work + n, *mean_gd = work + 2 * n, *mean_gg = work + 3 * n, *product = work + 4 * n;
+    box_mean(guide, mean_g, sums, w, h, EDGE_RADIUS);
+    box_mean(j->depth, mean_d, sums, w, h, EDGE_RADIUS);
+    for (size_t i = 0; i < n; i++) product[i] = guide[i] * j->depth[i];
+    box_mean(product, mean_gd, sums, w, h, EDGE_RADIUS);
+    for (size_t i = 0; i < n; i++) product[i] = guide[i] * guide[i];
+    box_mean(product, mean_gg, sums, w, h, EDGE_RADIUS);
+    for (size_t i = 0; i < n; i++) {
+        float slope = (mean_gd[i] - mean_g[i] * mean_d[i]) / (mean_gg[i] - mean_g[i] * mean_g[i] + EDGE_DETAIL);
+        mean_gg[i] = slope;
+        mean_gd[i] = mean_d[i] - slope * mean_g[i];
+    }
+    box_mean(mean_gg, j->slope, sums, w, h, EDGE_RADIUS);
+    box_mean(mean_gd, j->base, sums, w, h, EDGE_RADIUS);
+    for (size_t i = 0; i < n; i++) j->depth[i] = j->slope[i] * guide[i] + j->base[i];
+    free(work);
+    free(sums);
+    return 1;
+}
+
+static int ascending(const void *a, const void *b) {
+    float x = *(const float *)a, y = *(const float *)b;
+    return (x > y) - (x < y);
+}
+
+// 초점을 맞출 곳 둘레의 가운데값
+static float focus_depth(const lb_job *j, lb_point point) {
+    enum { SIDE = 2 * FOCUS_RADIUS + 1 };
+    float values[SIDE * SIDE];
+    int32_t cx = clampi((int32_t)(clamp01(point.x) * (float)j->gw), 0, j->gw - 1);
+    int32_t cy = clampi((int32_t)(clamp01(point.y) * (float)j->gh), 0, j->gh - 1), count = 0;
+    for (int32_t y = -FOCUS_RADIUS; y <= FOCUS_RADIUS; y++)
+        for (int32_t x = -FOCUS_RADIUS; x <= FOCUS_RADIUS; x++)
+            values[count++] = j->depth[(size_t)clampi(cy + y, 0, j->gh - 1) * j->gw + clampi(cx + x, 0, j->gw - 1)];
+    qsort(values, (size_t)count, sizeof(float), ascending);
+    return values[count / 2];
+}
+
+static inline float circle_at(const lb_job *j, float depth) {
+    float away = maxf(depth - j->near_edge, j->far_edge - depth) - IN_FOCUS;
+    return away <= 0 ? 0 : minf(j->radius, away * BLUR_GAIN * j->radius);
+}
+
+static int by_length(const void *a, const void *b) {
+    const offset *p = a, *q = b;
+    if (p->length != q->length) return p->length < q->length ? -1 : 1;
+    return p->y != q->y ? p->y - q->y : p->x - q->x; // 순서까지 고정해야 더한 결과가 같다
+}
+
+lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
+                  const float *depth, int32_t depth_width, int32_t depth_height,
+                  const lb_point *focus, int32_t focus_count, uint8_t *dst) {
+    if (!src || !dst || !depth || !focus || width < 1 || height < 1 || width > 16384 || height > 16384 ||
+        depth_width < 1 || depth_height < 1 || focus_count < 1) return NULL;
+    float lowest = depth[0], highest = depth[0];
+    for (size_t i = 0; i < (size_t)depth_width * (size_t)depth_height; i++) {
+        if (!(depth[i] > -1e30f && depth[i] < 1e30f)) return NULL; // 값이 깨졌으면 흐리지 않는다
+        lowest = minf(lowest, depth[i]);
+        highest = maxf(highest, depth[i]);
+    }
+    if (highest - lowest < 1e-6f) return NULL;
+
+    lb_job *j = calloc(1, sizeof *j);
+    if (!j) return NULL;
+    int32_t longer = width > height ? width : height;
+    j->src = src;
+    j->dst = dst;
+    j->width = width;
+    j->height = height;
+    j->factor = clampi((longer + WORK_SIZE / 2) / WORK_SIZE, 1, 16);
+    j->gw = (width + j->factor - 1) / j->factor;
+    j->gh = (height + j->factor - 1) / j->factor;
+    j->tw = (j->gw + TILE - 1) / TILE;
+    j->th = (j->gh + TILE - 1) / TILE;
+    j->radius = minf(TILE - 1, MAX_BLUR * (float)(j->gw > j->gh ? j->gw : j->gh)); // 타일 하나를 넘지 않는다
+    const size_t n = (size_t)j->gw * (size_t)j->gh, tiles = (size_t)j->tw * (size_t)j->th;
+    const int32_t bound = (int32_t)j->radius + 1;
+    j->color = malloc(n * 3 * sizeof(float));
+    j->depth = malloc(n * sizeof(float));
+    j->circle = malloc(n * sizeof(float));
+    j->slope = malloc(n * sizeof(float));
+    j->base = malloc(n * sizeof(float));
+    j->blurred = malloc(n * 4 * sizeof(float));
+    j->reach = calloc(tiles, sizeof(float));
+    j->offsets = malloc((size_t)(2 * bound + 1) * (size_t)(2 * bound + 1) * sizeof(offset));
+    float *guide = malloc(n * sizeof(float)), *largest = calloc(tiles, sizeof(float));
+    int ready = j->color && j->depth && j->circle && j->slope && j->base && j->blurred && j->reach && j->offsets &&
+        guide && largest;
+
+    if (ready) {
+        const float sx = (float)depth_width / (float)width * (float)j->factor;
+        const float sy = (float)depth_height / (float)height * (float)j->factor;
+        for (int32_t gy = 0; gy < j->gh; gy++) {
+            const position py = locate(gy, sy, depth_height);
+            const int32_t y1 = clampi((gy + 1) * j->factor, 0, height);
+            for (int32_t gx = 0; gx < j->gw; gx++) {
+                const int32_t x1 = clampi((gx + 1) * j->factor, 0, width);
+                const size_t i = (size_t)gy * j->gw + gx;
+                float sum[4] = {0, 0, 0, 0};
+                int32_t count = 0;
+                for (int32_t y = gy * j->factor; y < y1; y++) {
+                    const uint8_t *p = src + ((size_t)y * width + gx * j->factor) * 4;
+                    for (int32_t x = gx * j->factor; x < x1; x++, p += 4, count++) {
+                        for (int c = 0; c < 3; c++) sum[c] += light(p[c]);
+                        sum[3] += brightness(p);
+                    }
+                }
+                for (int c = 0; c < 3; c++) j->color[i * 3 + c] = sum[c] / (float)count;
+                guide[i] = sum[3] / (float)count;
+                float d = sample(depth + (size_t)py.i0 * depth_width, depth + (size_t)py.i1 * depth_width, 1,
+                                 locate(gx, sx, depth_width), py.f);
+                j->depth[i] = (d - lowest) / (highest - lowest);
+            }
+        }
+        ready = refine_depth(j, guide);
+    }
+    if (ready) {
+        j->near_edge = j->far_edge = focus_depth(j, focus[0]);
+        for (int32_t i = 1; i < focus_count; i++) {
+            float d = focus_depth(j, focus[i]);
+            j->near_edge = maxf(j->near_edge, d);
+            j->far_edge = minf(j->far_edge, d);
+        }
+        for (int32_t y = 0; y < j->gh; y++) {
+            for (int32_t x = 0; x < j->gw; x++) {
+                size_t i = (size_t)y * j->gw + x;
+                float *tile = largest + (size_t)(y / TILE) * j->tw + x / TILE;
+                j->circle[i] = circle_at(j, j->depth[i]);
+                *tile = maxf(*tile, j->circle[i]);
+            }
+        }
+        for (int32_t y = 0; y < j->th; y++)
+            for (int32_t x = 0; x < j->tw; x++)
+                for (int32_t ny = clampi(y - 1, 0, j->th - 1); ny <= clampi(y + 1, 0, j->th - 1); ny++)
+                    for (int32_t nx = clampi(x - 1, 0, j->tw - 1); nx <= clampi(x + 1, 0, j->tw - 1); nx++) {
+                        float *reach = j->reach + (size_t)y * j->tw + x;
+                        *reach = maxf(*reach, largest[(size_t)ny * j->tw + nx]);
+                    }
+        for (int32_t y = -bound; y <= bound; y++) {
+            for (int32_t x = -bound; x <= bound; x++) {
+                offset o = {x, y, __builtin_sqrtf((float)(x * x + y * y))};
+                if (o.length < j->radius + 0.5f) j->offsets[j->offset_count++] = o;
+            }
+        }
+        qsort(j->offsets, (size_t)j->offset_count, sizeof(offset), by_length);
+    }
+    free(guide);
+    free(largest);
+    if (ready) return j;
+    lb_destroy(j);
+    return NULL;
+}
+
+void lb_destroy(lb_job *job) {
+    if (!job) return;
+    free(job->color);
+    free(job->depth);
+    free(job->circle);
+    free(job->slope);
+    free(job->base);
+    free(job->blurred);
+    free(job->reach);
+    free(job->offsets);
+    free(job);
+}
+
+int32_t lb_pass_count(void) { return PASS_COUNT; }
+
+int32_t lb_pass_rows(const lb_job *job, int32_t pass) { return pass == 0 ? job->gh : job->height; }
+
+// 둘레의 점들이 저마다의 흐림 원만큼 번져 온 빛을 모은다.
+static void gather_rows(const lb_job *j, int32_t first, int32_t last) {
+    for (int32_t y = first; y < last; y++) {
+        for (int32_t x = 0; x < j->gw; x++) {
+            const size_t i = (size_t)y * j->gw + x;
+            const float own = j->circle[i], depth = j->depth[i];
+            const float reach = j->reach[(size_t)(y / TILE) * j->tw + x / TILE] + 0.5f;
+            float sum[3] = {0, 0, 0}, total = 0, front = 0;
+            for (int32_t k = 0; k < j->offset_count && j->offsets[k].length < reach; k++) {
+                const offset o = j->offsets[k];
+                const int32_t sx = x + o.x, sy = y + o.y;
+                if (sx < 0 || sy < 0 || sx >= j->gw || sy >= j->gh) continue;
+                const size_t s = (size_t)sy * j->gw + sx;
+                float circle = j->circle[s];
+                // 뒤에 있는 것은 앞의 선명한 것 위로 번지지 않는다.
+                const float behind = clamp01((depth - j->depth[s]) * 25 - 0.25f);
+                if (circle > own) circle += (own - circle) * behind;
+                const float cover = clamp01(circle - o.length + 0.5f);
+                if (cover <= 0) continue;
+                const float size = maxf(circle, 0.56f), weight = cover / (size * size);
+                for (int c = 0; c < 3; c++) sum[c] += j->color[s * 3 + c] * weight;
+                total += weight;
+                front += weight * clamp01((j->depth[s] - depth) * 25 - 0.25f);
+            }
+            float *out = j->blurred + i * 4;
+            for (int c = 0; c < 3; c++) out[c] = unlight(sum[c] / total); // 자기 자신이 있어 total은 0이 아니다
+            out[3] = front / total;
+        }
+    }
+}
+
+// 원본 크기에서 거리의 경계를 다시 만들어, 선명한 원본 위에 흐린 것을 덮는다.
+static void blend_rows(const lb_job *j, int32_t first, int32_t last) {
+    const float scale = 1 / (float)j->factor;
+    for (int32_t y = first; y < last; y++) {
+        const position py = locate(y, scale, j->gh);
+        const size_t r0 = (size_t)py.i0 * j->gw, r1 = (size_t)py.i1 * j->gw;
+        const uint8_t *in = j->src + (size_t)y * j->width * 4;
+        uint8_t *out = j->dst + (size_t)y * j->width * 4;
+        for (int32_t x = 0; x < j->width; x++, in += 4, out += 4) {
+            const position px = locate(x, scale, j->gw);
+            const float depth = sample(j->slope + r0, j->slope + r1, 1, px, py.f) * brightness(in) +
+                sample(j->base + r0, j->base + r1, 1, px, py.f);
+            const float front = sample(j->blurred + r0 * 4 + 3, j->blurred + r1 * 4 + 3, 4, px, py.f);
+            const float amount = maxf(smooth(0.3f, 1.4f, circle_at(j, depth)), front);
+            for (int c = 0; c < 3; c++) {
+                float sharp = (float)in[c] * (1.0f / 255);
+                sharp *= sharp;
+                const float soft = sample(j->blurred + r0 * 4 + c, j->blurred + r1 * 4 + c, 4, px, py.f);
+                out[c] = amount <= 0 ? in[c]
+                    : (uint8_t)(__builtin_sqrtf(clamp01(sharp + (soft - sharp) * amount)) * 255 + 0.5f);
+            }
+            out[3] = 255;
+        }
+    }
+}
+
+void lb_run(const lb_job *job, int32_t pass, int32_t first, int32_t last) {
+    if (pass == 0) gather_rows(job, first, last);
+    else if (pass == 1) blend_rows(job, first, last);
+}
