@@ -119,7 +119,7 @@ function drawRing(canvas, app, time) {
   g.beginPath(); g.arc(c, c, c - ring.width / 2, tail, tail + arc); g.stroke();
 }
 
-// 물방울. 앱에는 아직 없다. 처리하는 동안 프리뷰 오른쪽에 맺혀 있다가, 끝나는 순간 떨어져 나가 결과 버튼과 합쳐진다.
+// 물방울. 앱의 photo_drop.c와 같은 계산이다. 처리하는 동안 프리뷰 오른쪽에 맺혀 있다가, 끝나는 순간 떨어져 나가 결과 버튼과 합쳐진다.
 // 프리뷰, 방울, 버튼을 부드러운 합집합(smin)으로 이어 액체처럼 붙고 끊어진다. 길이는 pt, 시간은 초.
 const drop = { left: 546, top: 243, width: 260, height: 150, scale: 2, x: 758, y: 333, radius: 24, rim: 28, fly: .34, settle: .5, least: .3, strip: 80 };
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
