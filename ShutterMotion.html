@@ -36,6 +36,10 @@ article h2 { margin: 20px 0 0; font-size: 22px; line-height: 1.3; text-align: ce
 .gridicon { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; }
 .phone:not(.grid) .gridicon { opacity: .55; }
 .shutter { transition: transform .12s; } .shutter:active { transform: scale(.93); }
+/* 프리뷰를 화면 폭에 꽉 채운다. 16:9는 화면 맨 위부터라 토글이 프리뷰 위에 얹힌다. */
+.shot { border-radius: 0; box-shadow: none; }
+.pill { z-index: 1; transition: background .25s; }
+.phone.tall .pill { background: #0000006b; }
 .shutter canvas { position: absolute; inset: 0; width: 88px; height: 88px; pointer-events: none; }
 </style>
 </head>
@@ -75,9 +79,9 @@ const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
 document.querySelector('main').innerHTML = apps.map(({ id, name }) => {
   const shots = IMAGES[id];
   return `<article><div class="phone" id="${id}">
-    <div class="pill" style="left:${196.5 - shots.length * 26}px;top:67px">${shots.map((_, i) => `<button data-v="${i}" aria-label="필름 버전 ${i + 1}"><span style="width:44px">V${i + 1}</span></button>`).join('')}</div>
+    <div class="pill" style="left:${196.5 - shots.length * 26}px;top:60px">${shots.map((_, i) => `<button data-v="${i}" aria-label="필름 버전 ${i + 1}"><span style="width:44px">V${i + 1}</span></button>`).join('')}</div>
     <div class="shot">${shots.map((s) => `<img src="${s.src}" alt="">`).join('')}<div class="lines"></div></div>
-    <div class="pill" style="left:132.5px;top:654px">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span style="width:56px">${r}</span></button>`).join('')}</div>
+    <div class="pill" style="left:132.5px;top:644px">${['4:3', '16:9'].map((r) => `<button data-r="${r}" aria-label="비율 ${r}"><span style="width:56px">${r}</span></button>`).join('')}</div>
     <div class="ring" style="${at(32, 730, 56)}"><span class="album"></span></div>
     <button class="ring shutter" style="${at(152.5, 714, 88)};padding:7px" data-act="shoot" aria-label="촬영"><span style="background:#fff"></span><canvas></canvas></button>
     <button class="ring" style="${at(305, 730, 56)}" data-act="grid" aria-label="격자"><span style="background:#ffffff2e">${gridIcon}</span></button>
@@ -88,10 +92,10 @@ for (const app of apps) {
   const phone = document.getElementById(app.id), shots = IMAGES[app.id], shot = phone.querySelector('.shot'), canvas = phone.querySelector('canvas'), album = phone.querySelector('.album');
   let version = shots.length - 1, ratio = '4:3', grid = false, started = 0, frame = 0;
   const update = () => {
-    const height = ratio === '4:3' ? 353 / .75 : 486, width = ratio === '4:3' ? 353 : 486 * 9 / 16;
-    Object.assign(shot.style, { left: `${(393 - width) / 2}px`, top: `${123 + (515 - height) / 2}px`, width: `${width}px`, height: `${height}px` });
+    const tall = ratio === '16:9', width = 393, height = tall ? width * 16 / 9 : width * 4 / 3;
+    Object.assign(shot.style, { left: 0, top: tall ? 0 : '112px', width: `${width}px`, height: `${height}px` });
     phone.style.setProperty('--top', shots[version].top); phone.style.setProperty('--bottom', shots[version].bottom);
-    phone.classList.toggle('grid', grid);
+    phone.classList.toggle('grid', grid); phone.classList.toggle('tall', tall);
     shot.querySelectorAll('img').forEach((image, i) => image.classList.toggle('on', i === version));
     phone.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', +b.dataset.v === version));
     phone.querySelectorAll('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === ratio));
