@@ -20,10 +20,8 @@ struct CameraScreen: View {
                 let layout = CameraLayout(size: screen.size, leading: safe.safeAreaInsets.leading,
                                           aspect: model.shot.ratio.aspect)
                 ZStack {
-                    BackdropView(backdrop: model.backdrop, framed: layout.frame)
-                    framed(Color.black, layout)
+                    BackdropView(backdrop: model.backdrop, photo: layout.photo)
                     viewfinder(layout)
-                    framed(FilmFrame(photo: layout.photo.size), layout)
                     ratioPicker.position(layout.ratioPicker)
                     gridToggle.position(layout.grid)
                     shutter.position(layout.shutter)
@@ -33,7 +31,7 @@ struct CameraScreen: View {
             }
             .ignoresSafeArea()
         }
-        .persistentSystemOverlays(.hidden) // 홈 막대가 프레임을 가리지 않게
+        .persistentSystemOverlays(.hidden) // 홈 막대가 화면을 가리지 않게
         .task(id: scenePhase) {
             switch scenePhase {
             case .active: if !showsAlbum { await model.activate() }
@@ -82,14 +80,6 @@ struct CameraScreen: View {
             .disabled(model.status != .ready)
     }
 
-    /// 필름 액자의 자리를 채운다. 비율을 바꾸면 프리뷰와 함께 움직인다.
-    private func framed(_ content: some View, _ layout: CameraLayout) -> some View {
-        content
-            .frame(width: layout.frame.width, height: layout.frame.height)
-            .position(x: layout.frame.midX, y: layout.frame.midY)
-            .animation(.easeInOut(duration: 0.25), value: model.shot.ratio)
-    }
-
     private func viewfinder(_ layout: CameraLayout) -> some View {
         PreviewContainer(view: model.preview)
             .opacity(model.isBusy ? 0.35 : 1)
@@ -114,7 +104,8 @@ struct CameraScreen: View {
                 }
             }
             .frame(width: layout.photo.width, height: layout.photo.height)
-            .clipped()
+            .background(.black) // 찍는 순간 배경색이 비치지 않게
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
             .onTapGesture { location in
                 guard model.focus(at: location) else { return }
@@ -162,7 +153,7 @@ struct CameraScreen: View {
         } label: {
             RoundControl(size: 56) {
                 if let thumbnail = model.thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill().scaleEffect(CameraLayout.unframed)
+                    Image(uiImage: thumbnail).resizable().scaledToFill()
                 } else {
                     Color.white.opacity(0.18)
                 }
@@ -336,30 +327,6 @@ private struct FocusBox: View {
             .onAppear {
                 withAnimation(.easeOut(duration: 0.25)) { isSettled = true }
             }
-    }
-}
-
-/// 프리뷰 위에 얹는 필름 액자. 저장하는 사진에 두르는 것과 같은 그림이다.
-private struct FilmFrame: View {
-    /// 프리뷰의 크기(pt).
-    let photo: CGSize
-    @Environment(\.displayScale) private var displayScale
-    @State private var picture: CGImage?
-
-    var body: some View {
-        ZStack {
-            if let picture {
-                Image(decorative: picture, scale: displayScale).resizable()
-            }
-        }
-        .allowsHitTesting(false)
-        .task(id: photo) {
-            let width = Int((photo.width * displayScale).rounded()), height = Int((photo.height * displayScale).rounded())
-            guard width > 0, height > 0 else { return }
-            let drawn = await Task.detached { FilmEngine.emptyFrame(width: width, height: height) }.value
-            guard !Task.isCancelled, let space = CGColorSpace(name: CGColorSpace.displayP3) else { return }
-            picture = drawn.makeImage(colorSpace: space, alpha: .premultipliedLast)
-        }
     }
 }
 

@@ -36,18 +36,4 @@ int32_t fg_pass_count(void);
 int32_t fg_pass_rows(const fg_job *job, int32_t pass);
 void fg_run(const fg_job *job, int32_t pass, int32_t first, int32_t last);
 
-// ---- 필름 액자 ----
-// 중형 필름을 스캔했을 때의 검은 테두리. 저장하는 사진에 두르고 촬영 화면에도 같은 그림을 얹는다.
-// 긴 변을 따라 띠를, 짧은 변에는 얇은 선을 두른다. 두께는 모두 사진의 짧은 변에 대한 비율이다.
-#define FG_FRAME_BAR 0.0973  // 띠. 393pt 화면에서 32pt
-#define FG_FRAME_LINE 0.0122 // 옆선. 393pt 화면에서 4pt. 띠의 안쪽 선도 이 깊이까지만 사진을 덮는다
-
-// 프레임을 두른 크기(full)와 그 안에서 사진이 놓이는 자리. 좌상단 원점.
-fg_rect fg_frame_place(int32_t width, int32_t height, int32_t *full_width, int32_t *full_height);
-// photo: width×height RGBA8, framed: 프레임을 두른 크기의 RGBA8. 줄 사이 여백 없음.
-// photo가 NULL이면 사진 자리를 비운 투명한 그림(알파를 곱한 RGBA)을 만든다. 촬영 화면에 얹는 용도다.
-// print: 오른쪽 가장자리의 주황색 글씨, notches: 그 위쪽에 난 작은 홈의 개수.
-void fg_frame_draw(const uint8_t *photo, int32_t width, int32_t height, const char *print, int32_t notches,
-                   uint8_t *framed);
-
 #endif

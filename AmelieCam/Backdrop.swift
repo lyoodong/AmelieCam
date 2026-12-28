@@ -53,11 +53,11 @@ final class Backdrop: ObservableObject {
     }
 }
 
-/// 필름 액자의 양옆에서 가장 밝고, 화면의 양 끝으로 갈수록 어두워지는 배경.
+/// 프리뷰의 양옆에서 가장 밝고, 화면의 양 끝으로 갈수록 어두워지는 배경.
 struct BackdropView: View {
     @ObservedObject var backdrop: Backdrop
-    /// 필름 액자의 자리.
-    let framed: CGRect
+    /// 프리뷰의 자리.
+    let photo: CGRect
 
     /// 화면 끝에서 덮는 검은색의 진하기. 밝기가 24%에서 5%로 내려간다.
     private static let shade = Color.black.opacity(1 - 0.05 / 0.24)
@@ -70,11 +70,11 @@ struct BackdropView: View {
             .overlay {
                 HStack(spacing: 0) {
                     LinearGradient(colors: [Self.shade, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: max(0, framed.minX))
-                    Color.clear.frame(width: framed.width)
+                        .frame(width: max(0, photo.minX))
+                    Color.clear.frame(width: photo.width)
                     LinearGradient(colors: [.clear, Self.shade], startPoint: .leading, endPoint: .trailing)
                 }
-                .animation(.easeInOut(duration: 0.25), value: framed)
+                .animation(.easeInOut(duration: 0.25), value: photo)
             }
     }
 }

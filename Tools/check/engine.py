@@ -4,7 +4,6 @@
 사용법: python3 Tools/check/engine.py
 1. 모든 LUT의 최대 계단(이웃 격자점 차이, 크면 색 경계가 얼룩진다)과 회색 밝기 역전
 2. 메모리·정의되지 않은 동작 검사를 켠 엔진으로 모든 LUT 실행 (gcc 필요)
-3. 필름 액자 (frame.c)
 """
 import pathlib
 import random
@@ -53,10 +52,8 @@ with tempfile.TemporaryDirectory() as name:
     source.write_bytes(pixels)
 
     app = root / "AmelieCam"
-    for output, *code in (("safe", here / "render.c", app / "film_engine.c"),
-                          ("frame", here / "frame.c", app / "film_engine.c")):
-        subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                        "-I", app, *code, "-o", folder / output, "-lm"], check=True)
+    subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app,
+                    here / "render.c", app / "film_engine.c", "-o", folder / "safe", "-lm"], check=True)
 
     size = [str(WIDTH), str(HEIGHT)]
     for lut in luts:
@@ -66,6 +63,4 @@ with tempfile.TemporaryDirectory() as name:
             if run.returncode:
                 report(False, f"{lut.stem} {ratio}: {run.stderr[:600]}")
     report(not failed, "메모리·정의되지 않은 동작 검사")
-    run = subprocess.run([folder / "frame"], capture_output=True, text=True)
-    report(not run.returncode, f"필름 액자 {(run.stdout + run.stderr)[:600]}")
 sys.exit(failed)
