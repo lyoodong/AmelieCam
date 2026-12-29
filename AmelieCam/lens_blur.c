@@ -11,6 +11,8 @@ enum { WORK_SIZE = 1024, TILE = 16, EDGE_RADIUS = 6, FOCUS_RADIUS = 14, PASS_COU
 static const float MAX_BLUR = 0.013f;   // 가장 큰 흐림 원의 반지름. 긴 변에 대한 비율
 static const float BLUR_GAIN = 2.2f;    // 거리 차이가 흐림으로 바뀌는 빠르기
 static const float IN_FOCUS = 0.045f;   // 초점에서 이만큼 벗어난 것까지는 선명하다
+static const float IN_FOCUS_ALONE = 0.07f; // 물체를 찾지 못했을 때. 비스듬한 물체가 반만 흐려지지 않게 더 넓다
+static const float SUBJECT_DEPTH = 0.15f;  // 물체가 앞뒤로 길면 선명한 거리를 이만큼까지 넓힌다
 static const float EDGE_DETAIL = 4e-4f; // 작을수록 거리의 경계가 사진의 윤곽을 바짝 따라간다
 static const float GLINT = 0.75f;       // 하얗게 잘린 빛을 되살려 빛망울이 맺히게 하는 정도
 
@@ -24,7 +26,9 @@ struct lb_job {
     uint8_t *dst;
     int32_t width, height;
     int32_t factor, gw, gh; // 흐림을 계산하는 축소 배율과 크기
-    float far_edge, near_edge, radius;
+    float far_edge, near_edge, in_focus, radius;
+    const uint8_t *subject; // 초점이 맞은 물체. 없으면 NULL
+    int32_t subject_width, subject_height;
     float *color;           // 축소한 선형 RGB
     float *depth, *circle;  // 다듬은 거리, 흐림 원의 반지름(축소 픽셀)
     float *slope, *base;    // 거리 = slope × 밝기 + base. 원본 크기에서 거리의 경계를 다시 만든다
@@ -96,6 +100,14 @@ static inline float sample(const float *r0, const float *r1, int32_t stride, pos
     float a = r0[x.i0 * stride] + (r0[x.i1 * stride] - r0[x.i0 * stride]) * x.f;
     float b = r1[x.i0 * stride] + (r1[x.i1 * stride] - r1[x.i0 * stride]) * x.f;
     return a + (b - a) * fy;
+}
+
+// 초점이 맞은 물체에 속하는 정도 0~1
+static inline float subject_at(const lb_job *j, position x, position y) {
+    const uint8_t *r0 = j->subject + (size_t)y.i0 * j->subject_width, *r1 = j->subject + (size_t)y.i1 * j->subject_width;
+    float a = (float)r0[x.i0] + ((float)r0[x.i1] - (float)r0[x.i0]) * x.f;
+    float b = (float)r1[x.i0] + ((float)r1[x.i1] - (float)r1[x.i0]) * x.f;
+    return (a + (b - a) * y.f) * (1.0f / 255);
 }
 
 // 둘레 (2r+1)²의 평균. sums는 (w+1)×(h+1).
@@ -171,8 +183,27 @@ static float focus_depth(const lb_job *j, lb_point point) {
 }
 
 static inline float circle_at(const lb_job *j, float depth) {
-    float away = maxf(depth - j->near_edge, j->far_edge - depth) - IN_FOCUS;
+    float away = maxf(depth - j->near_edge, j->far_edge - depth) - j->in_focus;
     return away <= 0 ? 0 : minf(j->radius, away * BLUR_GAIN * j->radius);
+}
+
+// 물체의 앞뒤 끝까지 선명한 거리를 넓힌다. 물체만 선명하고 바로 옆 바닥은 흐린 어색함을 막는다.
+static void widen_focus(lb_job *j, const float *subject) {
+    enum { BINS = 256 };
+    int32_t bins[BINS] = {0}, count = 0;
+    const size_t n = (size_t)j->gw * (size_t)j->gh;
+    for (size_t i = 0; i < n; i++) {
+        if (subject[i] < 0.5f) continue;
+        bins[(int32_t)(clamp01(j->depth[i]) * (BINS - 1) + 0.5f)]++;
+        count++;
+    }
+    if (!count) return;
+    // 가장자리에서 배경의 거리가 섞이므로 양 끝 5%는 뺀다.
+    int32_t low = 0, high = BINS - 1;
+    for (int32_t sum = bins[low]; sum <= count / 20; sum += bins[++low]) {}
+    for (int32_t sum = bins[high]; sum <= count / 20; sum += bins[--high]) {}
+    j->far_edge = minf(j->far_edge, maxf((float)low / (BINS - 1), j->far_edge - SUBJECT_DEPTH));
+    j->near_edge = maxf(j->near_edge, minf((float)high / (BINS - 1), j->near_edge + SUBJECT_DEPTH));
 }
 
 static int by_length(const void *a, const void *b) {
@@ -183,9 +214,11 @@ static int by_length(const void *a, const void *b) {
 
 lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
                   const float *depth, int32_t depth_width, int32_t depth_height,
-                  const lb_point *focus, int32_t focus_count, uint8_t *dst) {
+                  const lb_point *focus, int32_t focus_count,
+                  const uint8_t *subject, int32_t subject_width, int32_t subject_height, uint8_t *dst) {
     if (!src || !dst || !depth || !focus || width < 1 || height < 1 || width > 16384 || height > 16384 ||
-        depth_width < 1 || depth_height < 1 || focus_count < 1) return NULL;
+        depth_width < 1 || depth_height < 1 || focus_count < 1 ||
+        (subject && (subject_width < 1 || subject_height < 1))) return NULL;
     float lowest = depth[0], highest = depth[0];
     for (size_t i = 0; i < (size_t)depth_width * (size_t)depth_height; i++) {
         if (!(depth[i] > -1e30f && depth[i] < 1e30f)) return NULL; // 값이 깨졌으면 흐리지 않는다
@@ -199,6 +232,10 @@ lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
     int32_t longer = width > height ? width : height;
     j->src = src;
     j->dst = dst;
+    j->subject = subject;
+    j->subject_width = subject_width;
+    j->subject_height = subject_height;
+    j->in_focus = subject ? IN_FOCUS : IN_FOCUS_ALONE;
     j->width = width;
     j->height = height;
     j->factor = clampi((longer + WORK_SIZE / 2) / WORK_SIZE, 1, 16);
@@ -218,8 +255,9 @@ lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
     j->reach = calloc(tiles, sizeof(float));
     j->offsets = malloc((size_t)(2 * bound + 1) * (size_t)(2 * bound + 1) * sizeof(offset));
     float *guide = malloc(n * sizeof(float)), *largest = calloc(tiles, sizeof(float));
+    float *inside = calloc(n, sizeof(float)); // 축소한 subject
     int ready = j->color && j->depth && j->circle && j->slope && j->base && j->blurred && j->reach && j->offsets &&
-        guide && largest;
+        guide && largest && inside;
 
     if (ready) {
         const float sx = (float)depth_width / (float)width * (float)j->factor;
@@ -255,11 +293,21 @@ lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
             j->near_edge = maxf(j->near_edge, d);
             j->far_edge = minf(j->far_edge, d);
         }
+        if (subject) {
+            const float sx = (float)subject_width / (float)width * (float)j->factor;
+            const float sy = (float)subject_height / (float)height * (float)j->factor;
+            for (int32_t y = 0; y < j->gh; y++) {
+                const position py = locate(y, sy, subject_height);
+                for (int32_t x = 0; x < j->gw; x++)
+                    inside[(size_t)y * j->gw + x] = subject_at(j, locate(x, sx, subject_width), py);
+            }
+            widen_focus(j, inside);
+        }
         for (int32_t y = 0; y < j->gh; y++) {
             for (int32_t x = 0; x < j->gw; x++) {
                 size_t i = (size_t)y * j->gw + x;
                 float *tile = largest + (size_t)(y / TILE) * j->tw + x / TILE;
-                j->circle[i] = circle_at(j, j->depth[i]);
+                j->circle[i] = circle_at(j, j->depth[i]) * (1 - inside[i]);
                 *tile = maxf(*tile, j->circle[i]);
             }
         }
@@ -280,6 +328,7 @@ lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
     }
     free(guide);
     free(largest);
+    free(inside);
     if (ready) return j;
     lb_destroy(j);
     return NULL;
@@ -338,6 +387,7 @@ static void blend_rows(const lb_job *j, int32_t first, int32_t last) {
     const float scale = 1 / (float)j->factor;
     for (int32_t y = first; y < last; y++) {
         const position py = locate(y, scale, j->gh);
+        const position my = locate(y, (float)j->subject_height / (float)j->height, j->subject_height);
         const size_t r0 = (size_t)py.i0 * j->gw, r1 = (size_t)py.i1 * j->gw;
         const uint8_t *in = j->src + (size_t)y * j->width * 4;
         uint8_t *out = j->dst + (size_t)y * j->width * 4;
@@ -346,7 +396,10 @@ static void blend_rows(const lb_job *j, int32_t first, int32_t last) {
             const float depth = sample(j->slope + r0, j->slope + r1, 1, px, py.f) * brightness(in) +
                 sample(j->base + r0, j->base + r1, 1, px, py.f);
             const float front = sample(j->blurred + r0 * 4 + 3, j->blurred + r1 * 4 + 3, 4, px, py.f);
-            const float amount = maxf(smooth(0.3f, 1.4f, circle_at(j, depth)), front);
+            float amount = smooth(0.3f, 1.4f, circle_at(j, depth));
+            if (amount > 0 && j->subject)
+                amount *= 1 - subject_at(j, locate(x, (float)j->subject_width / (float)j->width, j->subject_width), my);
+            amount = maxf(amount, front);
             for (int c = 0; c < 3; c++) {
                 float sharp = (float)in[c] * (1.0f / 255);
                 sharp *= sharp;

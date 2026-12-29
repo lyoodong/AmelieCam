@@ -1,5 +1,6 @@
 // 앱의 배경 흐림을 명령줄에서 돌린다. engine.py가 컴파일해서 쓴다.
 // 사용법: blur 입력.rgba 폭 높이 거리.f32 폭 높이 출력.rgba 초점x 초점y [초점x 초점y]...
+// 환경 변수 SUBJECT에 입력과 같은 크기의 물체 그림(1바이트 회색)을 주면 그 물체를 통째로 선명하게 둔다.
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -23,8 +24,10 @@ int main(int count, char **args) {
     int points = (count - 8) / 2;
     lb_point *focus = malloc((size_t)points * sizeof(lb_point));
     for (int i = 0; i < points; i++) focus[i] = (lb_point){(float)atof(args[8 + i * 2]), (float)atof(args[9 + i * 2])};
+    uint8_t *subject = getenv("SUBJECT") ? read_file(getenv("SUBJECT"), size / 4) : NULL;
     clock_t start = clock();
-    lb_job *job = lb_create(source, width, height, depth, depth_width, depth_height, focus, points, result);
+    lb_job *job = lb_create(source, width, height, depth, depth_width, depth_height, focus, points,
+                            subject, width, height, result);
     if (!job) return 4;
     fprintf(stderr, "준비 %.0fms", (double)(clock() - start) * 1000 / CLOCKS_PER_SEC);
     for (int pass = 0; pass < lb_pass_count(); pass++) {
@@ -40,5 +43,6 @@ int main(int count, char **args) {
     free(result);
     free(depth);
     free(focus);
+    free(subject);
     return 0;
 }

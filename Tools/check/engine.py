@@ -7,6 +7,7 @@
 3. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
 """
 import pathlib
+import os
 import random
 import struct
 import subprocess
@@ -83,4 +84,17 @@ with tempfile.TemporaryDirectory() as name:
         near, far = line[width // 8:width * 3 // 8], line[width * 5 // 8:width * 7 // 8]
         report(near == stripes[:width * 4:4][width // 8:width * 3 // 8] and max(far) - min(far) < 105,
                f"배경 흐림 {width}x{height}: 초점 안 차이 0이어야 함, 초점 밖 줄무늬 대비 210 → {max(far) - min(far)}")
+
+        # 먼 쪽의 일부를 초점이 맞은 물체로 칠하면 그 안은 거리와 상관없이 원본 그대로여야 한다.
+        subject = folder / "subject.gray"
+        subject.write_bytes(bytes(255 if x < width * 3 // 4 else 0 for x in range(width)) * height)
+        run = subprocess.run([folder / "blur", source, str(width), str(height), depth, "40", "30", folder / "blur.out",
+                              "0.25", "0.5"], capture_output=True, text=True, env={**os.environ, "SUBJECT": str(subject)})
+        if run.returncode:
+            report(False, f"물체 {width}x{height}: {run.stderr[:600]}")
+            continue
+        line = (folder / "blur.out").read_bytes()[height // 2 * width * 4:][:width * 4:4]
+        inside, outside = slice(width // 8, width * 23 // 32), slice(width * 13 // 16, width * 15 // 16)
+        report(line[inside] == stripes[:width * 4:4][inside] and max(line[outside]) - min(line[outside]) < 105,
+               f"물체 {width}x{height}: 물체 안 차이 0이어야 함, 물체 밖 줄무늬 대비 210 → {max(line[outside]) - min(line[outside])}")
 sys.exit(failed)

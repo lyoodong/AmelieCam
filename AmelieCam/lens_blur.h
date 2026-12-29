@@ -18,9 +18,12 @@ void lb_shrink(const uint8_t *src, int32_t src_width, int32_t src_height,
 // src, dst: 같은 크기의 RGBA8. 줄 사이 여백 없음.
 // depth: 같은 구도의 거리. 가까울수록 크고 단위는 상관없다.
 // focus: 선명해야 하는 곳. 여러 곳이면 그 사이의 거리도 모두 선명하다.
+// subject: 초점이 맞은 물체를 255로 칠한 같은 구도의 그림. 거리와 상관없이 통째로 선명하다. 없으면 NULL.
+//          lb_destroy까지 살아 있어야 한다.
 lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
                   const float *depth, int32_t depth_width, int32_t depth_height,
-                  const lb_point *focus, int32_t focus_count, uint8_t *dst);
+                  const lb_point *focus, int32_t focus_count,
+                  const uint8_t *subject, int32_t subject_width, int32_t subject_height, uint8_t *dst);
 void lb_destroy(lb_job *job);
 
 // 0..<lb_pass_count() 순서로 실행한다. 한 패스 안의 행 구간은 병렬 실행할 수 있다.
