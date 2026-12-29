@@ -27,8 +27,9 @@ void fg_destroy(fg_engine *engine);
 fg_rect fg_crop_ratio(int32_t width, int32_t height, int32_t long_side, int32_t short_side);
 
 // src: 크롭 전 RGBA8(Display P3), dst: crop 크기의 RGBA8(Display P3). 줄 사이 여백 없음.
+// grain: 입자의 세기. 음수면 효과 버전에 정해진 값을 쓴다.
 fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width, int32_t height,
-                      fg_rect crop, uint8_t *dst, uint32_t seed);
+                      fg_rect crop, uint8_t *dst, uint32_t seed, float grain);
 void fg_job_destroy(fg_job *job);
 
 // 0..<fg_pass_count() 순서로 실행한다. 한 패스 안의 행 구간은 병렬 실행할 수 있다.

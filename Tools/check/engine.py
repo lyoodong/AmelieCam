@@ -67,6 +67,20 @@ with tempfile.TemporaryDirectory() as name:
                 report(False, f"{lut.stem} {ratio}: {run.stderr[:600]}")
     report(not failed, "메모리·정의되지 않은 동작 검사")
 
+    # 입자 슬라이더: 0.28은 기본값과 똑같고, 0.10은 회색 사진이 더 매끈해야 한다.
+    gray_width, gray_height = 1430, 1000
+    source.write_bytes(bytes((110, 110, 110, 255)) * (gray_width * gray_height))
+    grains = {}
+    for grain in (None, "0.28", "0.19", "0.10"):
+        subprocess.run([folder / "safe", sorted((app.parent / "LUT").glob("*.cube"))[0], "143", "100", source,
+                        str(gray_width), str(gray_height), folder / "grain.out"], check=True,
+                       env={**os.environ, **({"GRAIN": grain} if grain else {})})
+        grains[grain] = (folder / "grain.out").read_bytes()[8:]
+    middle = lambda data: data[(gray_height // 2 * gray_width + gray_width // 2 - 200) * 4 + 1:][:1600:4]
+    spread = {grain: max(middle(data)) - min(middle(data)) for grain, data in grains.items()}
+    report(grains[None] == grains["0.28"] and spread["0.28"] > spread["0.19"] > spread["0.10"] > 0,
+           f"입자 세기: 0.28은 기본값과 동일, 밝기 폭 {spread['0.28']} > {spread['0.19']} > {spread['0.10']}")
+
     # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 큰 사진은 줄여서 흐리는 길을 지난다.
     subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app,
                     here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)

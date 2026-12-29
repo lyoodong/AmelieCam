@@ -278,7 +278,7 @@ static float *make_kernel(double sigma, int32_t *radius) {
 }
 
 fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width, int32_t height,
-                      fg_rect crop, uint8_t *dst, uint32_t seed) {
+                      fg_rect crop, uint8_t *dst, uint32_t seed, float grain_strength) {
     if (!engine || !src || !dst || width < 1 || height < 1 || width > 16384 || height > 16384 ||
         crop.x < 0 || crop.y < 0 || crop.width < 1 || crop.height < 1 ||
         crop.x > width - crop.width || crop.y > height - crop.height) return NULL;
@@ -304,7 +304,7 @@ fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width
     j->grain_step = (float)(1 / (grain > 1 ? grain : 1));
     // 입자가 1픽셀보다 작으면 사진을 줄일 때처럼 서로 평균되어 약해진다. 1080 프리뷰에서 0.42배(실측).
     const double averaged = grain < 1 ? grain * (0.3 + 0.7 * grain) : 1;
-    j->grain_strength = engine->effects.print_grain * (float)(1 - engine->effects.match_grain * (1 - averaged));
+    j->grain_strength = (grain_strength < 0 ? engine->effects.print_grain : grain_strength) * (float)(1 - engine->effects.match_grain * (1 - averaged));
     uint32_t h = seed * 2654435761u;
     j->noise_x = h >> 23;
     j->noise_y = (h >> 14) & (NOISE_N - 1);

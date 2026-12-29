@@ -36,6 +36,7 @@ struct CameraScreen: View {
                     gridToggle.position(layout.grid)
                     albumButton.position(layout.album)
                     versionButton.position(layout.version)
+                    grainSlider.position(layout.grain)
                     shutter.position(layout.shutter)
                     panel
                 }
@@ -94,6 +95,29 @@ struct CameraScreen: View {
         }
         .disabled(model.status != .ready)
         .accessibilityLabel("필름 버전 \(model.shot.version + 1)")
+    }
+
+    /// 임시: 입자의 세기를 바꿔 가며 찍어 보는 슬라이더. 프리뷰에는 필터가 없어 찍은 사진에서만 보인다.
+    private var grainSlider: some View {
+        let range = ShotSettings.grainRange
+        let value = String(format: "%.2f", Double(model.shot.grain) / 100)
+        return VStack(spacing: 4) {
+            HStack {
+                Text("입자")
+                Spacer()
+                Text(value)
+            }
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .foregroundStyle(.white.opacity(0.85))
+            .accessibilityHidden(true)
+            Slider(value: Binding(get: { Double(model.shot.grain) }, set: { model.select(grain: Int($0.rounded())) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
+                .tint(.white)
+                .accessibilityLabel("입자")
+                .accessibilityValue(value)
+        }
+        .frame(width: CameraLayout.panelWidth)
+        .disabled(model.status != .ready)
     }
 
     private var ratioSwitch: some View {

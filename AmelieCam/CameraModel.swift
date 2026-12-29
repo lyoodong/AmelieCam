@@ -21,6 +21,7 @@ final class CameraModel: ObservableObject {
     private static let versionKey = "versionOf\(Film.luts.count)"
     private static let blurKey = "blursBackground"
     private static let rawKey = "usesRAW"
+    private static let grainKey = "grain"
     private nonisolated static let thumbnailEdge = 320
 
     let preview: PreviewView
@@ -49,6 +50,9 @@ final class CameraModel: ObservableObject {
         }
         shot.blursBackground = UserDefaults.standard.object(forKey: Self.blurKey) as? Bool ?? true
         shot.usesRAW = UserDefaults.standard.object(forKey: Self.rawKey) as? Bool ?? true
+        if let saved = UserDefaults.standard.object(forKey: Self.grainKey) as? Int, ShotSettings.grainRange.contains(saved) {
+            shot.grain = saved
+        }
         self.shot = shot
         let previewRatio = PreviewRatio(shot.ratio)
         self.previewRatio = previewRatio
@@ -132,6 +136,12 @@ final class CameraModel: ObservableObject {
     func toggleRAW() {
         shot.usesRAW.toggle()
         UserDefaults.standard.set(shot.usesRAW, forKey: Self.rawKey)
+    }
+
+    func select(grain: Int) {
+        guard grain != shot.grain else { return }
+        shot.grain = grain
+        UserDefaults.standard.set(grain, forKey: Self.grainKey)
     }
 
     /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.

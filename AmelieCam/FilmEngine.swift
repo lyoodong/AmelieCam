@@ -39,13 +39,13 @@ final class FilmEngine: @unchecked Sendable {
         fg_crop_ratio(Int32(width), Int32(height), ratio.longSide, ratio.shortSide)
     }
 
-    func render(_ source: Pixels, crop: fg_rect, seed: UInt32) -> Pixels? {
+    func render(_ source: Pixels, crop: fg_rect, seed: UInt32, grain: Float) -> Pixels? {
         var result = Pixels(width: Int(crop.width), height: Int(crop.height))
         let succeeded = source.data.withUnsafeBytes { input in
             result.data.withUnsafeMutableBytes { output -> Bool in
                 guard let job = fg_job_create(handle, input.bindMemory(to: UInt8.self).baseAddress,
                                               Int32(source.width), Int32(source.height), crop,
-                                              output.bindMemory(to: UInt8.self).baseAddress, seed) else { return false }
+                                              output.bindMemory(to: UInt8.self).baseAddress, seed, grain) else { return false }
                 defer { fg_job_destroy(job) }
                 let band = 32
                 for pass in 0..<fg_pass_count() {

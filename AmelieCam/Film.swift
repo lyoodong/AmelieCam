@@ -31,6 +31,9 @@ struct ShotSettings {
     var blursBackground = true
     /// 아이폰이 보정하기 전의 RAW로 찍는다.
     var usesRAW = true
+    /// 필름 입자의 세기. 0.01 단위의 정수라 28은 0.28이다.
+    var grain = Self.grainRange.upperBound
+    static let grainRange = 10...28
     /// 눌러서 초점을 맞춘 곳. 카메라 화면 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
     var focus: CGPoint?
 }

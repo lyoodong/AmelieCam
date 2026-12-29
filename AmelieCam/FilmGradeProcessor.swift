@@ -61,7 +61,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
             source = blurred
         }
         let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
-        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED)?
+        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED, grain: Float(shot.grain) / 100)?
             .makeImage(colorSpace: colorSpace) else { return nil }
 
         var properties = metadata
