@@ -1,5 +1,6 @@
 # 앱에 들어가는 파일이 바뀌어 main에 푸시되면 APPS에 적은 앱을 빌드해 TestFlight에 올린다.
 # 저장소 Secrets에 ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8이 없으면 빌드만 확인하고 끝낸다.
+# GitHub의 맥이 모자라면 15분쯤 기다리다 시작도 못 하고 취소된다. 그때는 Actions에서 Re-run all jobs를 누른다.
 name: TestFlight
 
 on:
