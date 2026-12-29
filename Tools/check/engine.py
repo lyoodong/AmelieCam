@@ -128,4 +128,20 @@ with tempfile.TemporaryDirectory() as name:
         inside, outside = slice(width // 8, width * 23 // 32), slice(width * 13 // 16, width * 15 // 16)
         report(line[inside] == stripes[:width * 4:4][inside] and max(line[outside]) - min(line[outside]) < 105,
                f"물체 {width}x{height}: 물체 안 차이 0이어야 함, 물체 밖 줄무늬 대비 210 → {max(line[outside]) - min(line[outside])}")
+
+    # 위쪽은 초점이 맞은 면, 아래쪽은 가까운 것과 먼 것이 맞닿은 윤곽. 윤곽의 중간값을 초점으로 착각해 선명하게 남기면 안 된다.
+    depth.write_bytes(b"".join(struct.pack("<f", 2.5 if y < 150 else 3.2 if x < 200 else 1.8) for y in range(300) for x in range(400)))
+    for width, height in ((1000, 750), (1700, 1275)):
+        stripes = bytes(value for x in range(width) for value in ((230,) * 3 if x // 6 % 2 else (20,) * 3) + (255,)) * height
+        source.write_bytes(stripes)
+        run = subprocess.run([folder / "blur", source, str(width), str(height), depth, "400", "300", folder / "blur.out",
+                              "0.5", "0.2"], capture_output=True, text=True, env={**os.environ, "DIOPTERS": "2"})
+        if run.returncode:
+            report(False, f"맞닿은 윤곽 {width}x{height}: {run.stderr[:600]}")
+            continue
+        data, middle = (folder / "blur.out").read_bytes(), slice(width // 2 - 40, width // 2 + 40)
+        sharp, seam = (data[int(height * y) * width * 4:][:width * 4:4][middle] for y in (0.2, 0.85))
+        left = max(max(seam[x:x + 12]) - min(seam[x:x + 12]) for x in range(68))
+        report(sharp == stripes[:width * 4:4][middle] and left < 105,
+               f"맞닿은 윤곽 {width}x{height}: 초점 안 차이 0이어야 함, 윤곽 줄무늬 대비 210 → {left}")
 sys.exit(failed)

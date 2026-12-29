@@ -6,7 +6,8 @@
 // film_engine.c와 같은 이유로 곱셈-덧셈 융합을 끈다.
 #pragma STDC FP_CONTRACT OFF
 
-enum { WORK_SIZE = 1024, TILE = 16, EDGE_RADIUS = 6, SUBJECT_BAND = 8, FOCUS_RADIUS = 14, PASS_COUNT = 2 };
+enum { WORK_SIZE = 1024, TILE = 16, EDGE_RADIUS = 6, SUBJECT_BAND = 8, FOCUS_RADIUS = 14,
+    GAP_RADIUS = 8, SOLID_RADIUS = 4, PASS_COUNT = 2 };
 
 static const float MAX_BLUR = 0.013f;   // 가장 큰 흐림 원의 반지름. 긴 변에 대한 비율
 // 거리의 역수가 1/m 벌어질 때 커지는 흐림 원의 반지름. 긴 변에 대한 비율이고, 35mm f/1.0 렌즈와 같다.
@@ -16,6 +17,7 @@ static const float NEAREST_MIN = 0.25f, NEAREST_MAX = 4;
 static const float SOFT_KNEE = 0.8f;    // 흐림이 시작되는 곳을 둥글린다(축소 픽셀). 초점에서 뚝 끊기지 않게 한다
 static const float SUBJECT_DEPTH = 0.15f;  // 물체가 앞뒤로 길면 선명한 거리를 이만큼까지 넓힌다
 static const float EDGE_DETAIL = 4e-4f; // 작을수록 거리의 경계가 사진의 윤곽을 바짝 따라간다
+static const float BLUR_SEEN = 0.3f, BLUR_FULL = 1.4f; // 흐림 원이 이 사이일 때 선명한 원본에서 흐린 것으로 넘어간다
 static const float GLINT = 0.75f;       // 하얗게 잘린 빛을 되살려 빛망울이 맺히게 하는 정도
 
 typedef struct {
@@ -252,6 +254,53 @@ static void widen_focus(lb_job *j, const float *subject) {
     j->near_edge = maxf(j->near_edge, minf((float)high / (BINS - 1), j->near_edge + SUBJECT_DEPTH));
 }
 
+// 가로나 세로 한 줄에서 앞뒤 radius칸 안의 가장 큰 값
+static void widest(const float *in, float *out, int32_t w, int32_t h, int32_t radius, int vertical) {
+    for (int32_t y = 0; y < h; y++) {
+        for (int32_t x = 0; x < w; x++) {
+            const int32_t at = vertical ? y : x, end = vertical ? h : w;
+            const int32_t first = clampi(at - radius, 0, end - 1), last = clampi(at + radius, 0, end - 1);
+            const size_t step = vertical ? (size_t)w : 1;
+            const float *p = in + (vertical ? (size_t)x : (size_t)y * w) + (size_t)first * step;
+            float best = *p;
+            for (int32_t k = first; k < last; k++) best = maxf(best, *(p += step));
+            out[(size_t)y * w + x] = best;
+        }
+    }
+}
+
+// 초점보다 가까운 것과 먼 것이 맞닿은 윤곽에서는 거리가 둘의 중간값이 되어, 초점이 맞은 것처럼 선명한 점이 남는다.
+// 그런 곳에는 둘 가운데 더 비슷한 쪽의 거리를 넣는다. 초점이 맞은 넓은 면이 곁에 있으면 그대로 둔다.
+static int close_gaps(lb_job *j, const float *subject) {
+    const int32_t w = j->gw, h = j->gh;
+    const size_t n = (size_t)w * (size_t)h;
+    float *work = malloc(n * 5 * sizeof(float));
+    double *sums = malloc(((size_t)w + 1) * ((size_t)h + 1) * sizeof(double));
+    if (work && sums) {
+        float *nearest = work, *farthest = work + n, *solid = work + 2 * n, *line = work + 3 * n, *flipped = work + 4 * n;
+        widest(j->depth, line, w, h, GAP_RADIUS, 0);
+        widest(line, nearest, w, h, GAP_RADIUS, 1);
+        for (size_t i = 0; i < n; i++) flipped[i] = -j->depth[i];
+        widest(flipped, line, w, h, GAP_RADIUS, 0);
+        widest(line, farthest, w, h, GAP_RADIUS, 1);
+        for (size_t i = 0; i < n; i++) line[i] = circle_at(j, j->depth[i]) < BLUR_FULL ? 1 : 0;
+        box_mean(line, solid, sums, w, h, SOLID_RADIUS);
+        for (size_t i = 0; i < n; i++) line[i] = solid[i] > 0.999f ? 1 : 0;
+        box_mean(line, solid, sums, w, h, GAP_RADIUS + SOLID_RADIUS);
+        for (size_t i = 0; i < n; i++) {
+            const float near_depth = nearest[i], far_depth = -farthest[i], depth = j->depth[i];
+            if (solid[i] > 1e-6f || subject[i] > 0.5f || near_depth <= j->near_edge || far_depth >= j->far_edge ||
+                circle_at(j, near_depth) < BLUR_FULL || circle_at(j, far_depth) < BLUR_FULL) continue;
+            j->depth[i] = j->base[i] = near_depth - depth < depth - far_depth ? near_depth : far_depth;
+            j->slope[i] = 0;
+        }
+    }
+    const int succeeded = work && sums;
+    free(work);
+    free(sums);
+    return succeeded;
+}
+
 static int by_length(const void *a, const void *b) {
     const offset *p = a, *q = b;
     if (p->length != q->length) return p->length < q->length ? -1 : 1;
@@ -352,6 +401,7 @@ lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
             widen_focus(j, inside);
             ready = clear_band(j, inside);
         }
+        ready = ready && close_gaps(j, inside);
         for (int32_t y = 0; y < j->gh; y++) {
             for (int32_t x = 0; x < j->gw; x++) {
                 size_t i = (size_t)y * j->gw + x;
@@ -445,7 +495,11 @@ static void blend_rows(const lb_job *j, int32_t first, int32_t last) {
             const float depth = sample(j->slope + r0, j->slope + r1, 1, px, py.f) * brightness(in) +
                 sample(j->base + r0, j->base + r1, 1, px, py.f);
             const float front = sample(j->blurred + r0 * 4 + 3, j->blurred + r1 * 4 + 3, 4, px, py.f);
-            float amount = smooth(0.3f, 1.4f, circle_at(j, depth));
+            // 둘레의 축소 픽셀이 모두 흐리면 그 사이도 흐리다. 가까운 것과 먼 것 사이의 중간값에 속지 않는다.
+            const float around = minf(minf(j->circle[r0 + px.i0], j->circle[r0 + px.i1]),
+                                      minf(j->circle[r1 + px.i0], j->circle[r1 + px.i1]));
+            const float circle = maxf(circle_at(j, depth), around);
+            float amount = smooth(BLUR_SEEN, BLUR_FULL, circle);
             if (amount > 0 && j->subject)
                 amount *= 1 - subject_at(j, locate(x, (float)j->subject_width / (float)j->width, j->subject_width), my);
             amount = maxf(amount, front);
