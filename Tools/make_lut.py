@@ -271,12 +271,24 @@ def lighter_look(name):
     return lighter(film_look(look), look["contrast"], look["black"], look["white"])
 
 
+def chungking4(r, g, b, base=lighter_look("ChungkingExpress2")):
+    """중경삼림 3의 밝은 곳에만 주황을 더 넣는다. 어두운 곳의 청록과 피부색은 그대로다."""
+    h, s, _ = colorsys.rgb_to_hsv(r, g, b)
+    hue = h * 360
+    skin = near(hue, 24, 40) * smooth(0.02, 0.26, s) * (1 - smooth(0.55, 0.92, s))
+    cool = near(hue, 200, 100) * smooth(0.05, 0.40, s)  # 하늘은 청록으로 남긴다
+    out = base(r, g, b)
+    w = smooth(0.42, 0.86, luma(out)) * (1 - 0.7 * skin) * (1 - 0.8 * cool)
+    return tuple(clamp(x + w * t) for x, t in zip(out, (0.056, -0.036, -0.100)))
+
+
 FUNCTIONS = {"Amelie": amelie, "Amelie2": amelie2, "Amelie3": amelie3, "Amelie4": amelie4,
              "Amelie5": amelie5,
              **{name: film_look(look) for name, look in LOOKS.items()},
              # 색이 덜 들어간 버전: 바로 앞 버전의 색을 75%만 입힌다.
              "Amelie6": lighter(amelie5, 0.55, 0.020, 0.975),
-             "ChungkingExpress3": lighter_look("ChungkingExpress2"), "LaLaLand3": lighter_look("LaLaLand2")}
+             "ChungkingExpress3": lighter_look("ChungkingExpress2"), "ChungkingExpress4": chungking4,
+             "LaLaLand3": lighter_look("LaLaLand2")}
 
 
 def write_cube(path, title, fn):

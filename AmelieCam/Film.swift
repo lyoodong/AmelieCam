@@ -5,7 +5,7 @@ import SwiftUI
 /// `accents`는 앱 아이콘의 두 상징색이다.
 enum Film {
 #if FILM_TNO // 중경삼림: 청록과 주황
-    static let luts = ["ChungkingExpress", "ChungkingExpress2", "ChungkingExpress3"]
+    static let luts = ["ChungkingExpress", "ChungkingExpress2", "ChungkingExpress3", "ChungkingExpress4"]
     static let accents = (tail: color(0x2F8A7A), head: color(0xE68539))
 #elseif FILM_GNR // 아멜리에: 초록과 빨강
     static let luts = ["Amelie", "Amelie2", "Amelie3", "Amelie4", "Amelie5", "Amelie6"]
