@@ -7,6 +7,8 @@ final class CameraModel: ObservableObject {
     enum Status { case starting, ready, denied, unavailable }
 
     @Published private(set) var status: Status = .starting
+    /// 새로 깔거나 업데이트한 뒤 첫 실행에서 거리 모델을 준비하는 동안 true. 스플래시를 띄운다.
+    @Published private(set) var isPreparing: Bool
     @Published private(set) var isBusy = false
     /// 찍었지만 아직 처리가 끝나지 않은 사진 수.
     @Published private var developing = 0
@@ -23,6 +25,7 @@ final class CameraModel: ObservableObject {
     private static let rawKey = "usesRAW"
     private static let softnessKey = "softness"
     private static let grainKey = "grain"
+    private static let preparedKey = "preparedFor"
     private nonisolated static let thumbnailEdge = 320
 
     let preview: PreviewView
@@ -59,6 +62,10 @@ final class CameraModel: ObservableObject {
             shot.grain = saved
         }
         self.shot = shot
+        // 아이폰은 앱 빌드나 iOS가 바뀌면 모델을 다시 준비한다. 그때만 스플래시를 띄운다.
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let environment = "\(build), iOS \(UIDevice.current.systemVersion)"
+        isPreparing = UserDefaults.standard.string(forKey: Self.preparedKey) != environment
         let previewRatio = PreviewRatio(shot.ratio)
         self.previewRatio = previewRatio
         let backdrop = self.backdrop
@@ -89,6 +96,10 @@ final class CameraModel: ObservableObject {
                 let thumbnail = (try? outcome.get()).flatMap { PhotoStore.image(for: $0, longEdge: Self.thumbnailEdge) }
                 DispatchQueue.main.async { self?.finish(outcome, thumbnail: thumbnail) }
             }
+        }
+        processor.whenPrepared { [weak self] isPrepared in
+            self?.isPreparing = false
+            if isPrepared { UserDefaults.standard.set(environment, forKey: Self.preparedKey) }
         }
         refreshThumbnail()
     }

@@ -12,37 +12,67 @@ final class LensBlur: @unchecked Sendable {
 
     /// 모델 준비를 시작하고 이 시간(초)이 지나면 더 기다리지 않는다. 준비될 때까지 찍은 사진은 흐리지 않고 저장한다.
     private static let patience = 10.0
+    /// GPU용 준비가 이 시간(초) 안에 끝나지 않으면 멈춘 것으로 보고 CPU용으로 새로 준비한다.
+    private static let gpuPatience = 5.0
+
+    /// 준비된 모델. 처음 끝난 하나만 쓴다.
+    private struct Prepared {
+        let model: MLModel
+        let isCPU: Bool
+        let seconds: Double
+    }
 
     private let preparing = DispatchGroup()
-    private let deadline: DispatchTime
-    /// 아래 둘은 준비가 끝난 뒤에만 읽는다.
-    private var model: MLModel?
-    private var preparationTime = 0.0
+    private let start = DispatchTime.now()
+    private let lock = NSLock()
+    /// 한 번만 쓰고, 준비가 끝난 뒤에만 읽는다.
+    private var prepared: Prepared?
 
     /// 첫 사진이 늦지 않게 모델을 바로 준비한다. 오래 걸리거나 끝나지 않아도 사진 저장을 막지 않게 따로 돌린다.
     init() {
-        deadline = .now() + Self.patience
         preparing.enter()
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let start = ProcessInfo.processInfo.systemUptime
-            model = Self.loadModel()
-            preparationTime = ProcessInfo.processInfo.systemUptime - start
-            preparing.leave()
+        let queue = DispatchQueue.global(qos: .userInitiated), gpu = DispatchGroup()
+        queue.async(group: gpu) { [self] in
+            if !prepare(.cpuAndGPU) { _ = prepare(.cpuAndGPU) } // 오류로 끝나면 한 번 더 불러온다
+        }
+        // 멈춘 준비는 취소할 수 없어 그대로 두고 새로 시작한다. CPU는 느리지만 기기에 맞게 바꾸는 일이 거의 없다.
+        queue.async { [self] in
+            _ = gpu.wait(timeout: start + Self.gpuPatience)
+            if status == nil { _ = prepare(.cpuOnly) }
         }
     }
 
-    /// 모델을 준비하는 데 걸린 시간(초). 아직 끝나지 않았으면 nil.
-    var secondsToPrepare: Double? { preparing.wait(timeout: .now()) == .success ? preparationTime : nil }
+    /// 모델을 준비하는 데 걸린 시간(초)과 CPU를 쓰는지. 아직 끝나지 않았으면 nil.
+    var status: (seconds: Double, isCPU: Bool)? {
+        guard preparing.wait(timeout: .now()) == .success, let prepared else { return nil }
+        return (prepared.seconds, prepared.isCPU)
+    }
 
-    private static func loadModel() -> MLModel? {
-        guard let url = Bundle.main.url(forResource: modelName, withExtension: "mlmodelc") else { return nil }
+    /// 모델이 준비되거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다. 준비됐으면 true.
+    func whenPrepared(_ action: @escaping @MainActor @Sendable (Bool) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let isPrepared = waitForModel()
+            DispatchQueue.main.async { action(isPrepared) }
+        }
+    }
+
+    private func waitForModel() -> Bool { preparing.wait(timeout: start + Self.patience) == .success }
+
+    /// 모델을 불러와 빈 그림으로 한 번 계산해 본다. 처음 계산할 때 마저 하는 준비도 여기서 끝난다.
+    private func prepare(_ units: MLComputeUnits) -> Bool {
         let configuration = MLModelConfiguration()
-        // 뉴럴 엔진을 쓰면 앱을 새로 깐 뒤 모델을 기기에 맞게 바꾸다가 멈출 수 있다.
-        configuration.computeUnits = .cpuAndGPU
-        guard let model = try? MLModel(contentsOf: url, configuration: configuration) else { return nil }
-        // 처음 계산할 때 마저 하는 준비도 여기서 끝낸다.
-        if let blank = makeInput() { _ = predict(blank, with: model) }
-        return model
+        // 뉴럴 엔진은 쓰지 않는다. 앱을 새로 깐 뒤 모델을 기기에 맞게 바꾸다가 멈출 수 있다.
+        configuration.computeUnits = units
+        guard let url = Bundle.main.url(forResource: Self.modelName, withExtension: "mlmodelc"),
+              let model = try? MLModel(contentsOf: url, configuration: configuration),
+              let blank = Self.makeInput(), Self.predict(blank, with: model) != nil else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard prepared == nil else { return true }
+        let nanoseconds = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
+        prepared = Prepared(model: model, isCPU: units == .cpuOnly, seconds: Double(nanoseconds) / 1e9)
+        preparing.leave()
+        return true
     }
 
     /// `focus`는 눌러서 초점을 맞춘 곳(0~1, 좌상단 원점), `diopters`는 렌즈가 초점을 맞춘 거리(m)의 역수.
@@ -96,7 +126,7 @@ final class LensBlur: @unchecked Sendable {
     }
 
     private func estimateDepth(of source: Pixels) -> Depth? {
-        guard preparing.wait(timeout: deadline) == .success, let model,
+        guard waitForModel(), let model = prepared?.model,
               let input = modelInput(from: source), let map = Self.predict(input, with: model),
               CVPixelBufferGetPixelFormatType(map) == kCVPixelFormatType_OneComponent16Half else { return nil }
 

@@ -29,6 +29,9 @@ final class FilmGradeProcessor: @unchecked Sendable {
         .cacheIntermediates: false
     ])
 
+    /// 거리 모델이 준비되거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다. 준비됐으면 true.
+    func whenPrepared(_ action: @escaping @MainActor @Sendable (Bool) -> Void) { lensBlur.whenPrepared(action) }
+
     /// 필터 없이 카메라 화면 그대로, 저장 사진과 같은 구도로 잘라 보여 준다.
     func preview(_ image: CIImage, field: CGFloat, ratio: FrameRatio, samplesBackdrop: Bool) -> Preview? {
         let extent = image.extent, view = Self.center(of: extent, field: field)
@@ -75,11 +78,12 @@ final class FilmGradeProcessor: @unchecked Sendable {
         if var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
             if info.field < 1 { exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = 35 } // 잘라서 맞춘 화각
             // 임시: 찍은 사진을 보고 값을 정하려고 렌즈 위치와 그때의 설정을 남긴다.
-            // model은 거리 모델을 준비하는 데 걸린 시간(초)이고, 아직 끝나지 않았으면 -1이다.
+            // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
+            let model = lensBlur.status
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f blur %d raw %d soften %.1f grain %.2f model %.1f", info.lensPosition,
+                format: "lens %.3f blur %d raw %d soften %.1f grain %.2f model %.1f cpu %d", info.lensPosition,
                 isBlurred ? 1 : 0, isRAW ? 1 : 0, Double(shot.softness) / 10, Double(shot.grain) / 100,
-                lensBlur.secondsToPrepare ?? -1)
+                model?.seconds ?? -1, model?.isCPU == true ? 1 : 0)
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

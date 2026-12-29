@@ -39,11 +39,13 @@ struct CameraScreen: View {
                     textureSliders.position(layout.texture)
                     shutter.position(layout.shutter)
                     panel
+                    if model.isPreparing { Splash().transition(.opacity) }
                 }
                 .frame(width: size.width, height: size.height)
                 .rotationEffect(.degrees(90))
                 .position(x: screen.size.width / 2, y: screen.size.height / 2)
                 .animation(.easeOut(duration: 0.2), value: showsVersions)
+                .animation(.easeOut(duration: 0.3), value: model.isPreparing)
             }
             .ignoresSafeArea()
         }
@@ -356,6 +358,32 @@ private struct DevelopingRing: View {
     private static func eased(_ value: Double) -> Double {
         let x = min(1, max(0, value))
         return x * x * (3 - 2 * x)
+    }
+}
+
+/// 새로 깔거나 업데이트한 뒤 첫 실행에서 거리 모델을 준비하는 동안 촬영 화면을 덮는다.
+private struct Splash: View {
+    private static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
+    @State private var start = Date.now
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        ZStack {
+            Color.black
+            VStack(spacing: 24) {
+                TimelineView(.animation(paused: reducesMotion)) { context in
+                    DevelopingRing(time: context.date.timeIntervalSince(start))
+                }
+                .frame(width: 64, height: 64)
+                Text(Self.name)
+                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .tracking(2)
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Self.name) 준비 중")
+        .accessibilityAddTraits(.isModal)
     }
 }
 
