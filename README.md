@@ -4,7 +4,7 @@
 
 | 스키마 | 앱 이름 | 번들 ID | 룩 |
 |---|---|---|---|
-| `BDNM-TNO` | BDNM T&O | `com.bdnm.tno` | 중경삼림 1~3 (청록·주황) |
+| `BDNM-TNO` | BDNM T&O | `com.bdnm.tno` | 중경삼림 1~4 (청록·주황) |
 | `BDNM-GNR` | BDNM G&R | `com.bdnm.gnr` | 아멜리에 1~6 (초록·빨강) |
 | `BDNM-PNY` | BDNM P&Y | `com.bdnm.pny` | 라라랜드 1~3 (보라·노랑) |
 
@@ -29,5 +29,5 @@
 - **비네팅·필름 프린트·그레인 강도**: `film_engine.c`의 `VERSIONS`. 앱은 마지막 줄을 사용
 - **블룸·할레이션 강도**: `film_engine.c`의 `final_rows`
 - **셔터음**: 내지 않음. `CaptureService.swift`
-- **TestFlight 자동 업로드**: 앱에 들어가는 파일을 바꿔 `main`에 푸시하면 GitHub가 앱 3개를 빌드해 올림(`.github/workflows/testflight.yml`). 빌드 번호는 자동으로 올라감. 저장소 Secrets에 `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`(키 파일 내용 전체)이 필요하고, 없으면 빌드만 확인함
+- **TestFlight 자동 업로드**: 앱에 들어가는 파일을 바꿔 `main`에 푸시하면 GitHub가 빌드해 올림. 지금은 테스트하는 동안 T&O만 올리며, 워크플로의 `APPS`에 스키마를 더하면 다른 앱도 올라감(`.github/workflows/testflight.yml`). 빌드 번호는 자동으로 올라감. 저장소 Secrets에 `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`(키 파일 내용 전체)이 필요하고, 없으면 빌드만 확인함
 - **검사 도구**: `Tools/check/`. 실행 방법은 `CLAUDE.md`의 테스트 절차, 결정 과정은 `BACKGROUND_HISTORY.md` 참고
