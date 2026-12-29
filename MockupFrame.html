@@ -63,7 +63,10 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .list { position: absolute; inset: 103px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 130px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 130px; object-fit: cover; }
 .large { position: absolute; inset: 103px 0 34px; } .large img { width: 100%; height: 100%; object-fit: contain; }
 .one .list, .one .close, .one b, .result:not(.one) .back, .result:not(.one) .large { display: none; }
-@media (prefers-reduced-motion: reduce) { .phone, .shot, .info, .ratio::before, .dialog, .dialog div { transition: none; } }
+/* 새로 깔거나 업데이트한 뒤 첫 실행의 스플래시 */
+.splash { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: #000; color: #ffffffd9; font-size: 13px; letter-spacing: .15em; transition: opacity .3s, visibility .3s; }
+.splash canvas { width: 64px; height: 64px; } .phone:not(.launching) .splash { opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .splash, .phone, .shot, .info, .ratio::before, .dialog, .dialog div { transition: none; } }
 </style>
 </head>
 <body>
@@ -108,9 +111,9 @@ async function croppedPhoto(src, ratio) {
 // 처리하는 동안 찍은 사진 버튼의 둘레를 도는 띠. 머리가 먼저 한 바퀴를 돌고 꼬리가 뒤따라와 사라진다. 이를 되풀이한다. 꼬리는 첫 번째 색, 머리는 두 번째 색이다.
 const ring = { size: 44, width: 3, turn: 600, tailDelay: 350 }; // 크기는 pt, 시간은 ms
 const ringLength = ring.turn + ring.tailDelay;
-function drawRing(canvas, app, time) {
-  const scale = 3, g = canvas.getContext('2d'), c = ring.size / 2, full = 2 * Math.PI;
-  canvas.width = canvas.height = ring.size * scale; // 크기를 다시 넣으면 지워진다
+function drawRing(canvas, app, time, size = ring.size) {
+  const scale = 3, g = canvas.getContext('2d'), c = size / 2, full = 2 * Math.PI;
+  canvas.width = canvas.height = size * scale; // 크기를 다시 넣으면 지워진다
   const head = ease(time / ring.turn) * full, arc = head - ease((time - ring.tailDelay) / ring.turn) * full;
   if (arc < .01) return;
   const cap = .1, tail = head - arc - Math.PI / 2; // 둥근 끝이 다른 색으로 넘어가지 않게 양 끝에 여유를 둔다
@@ -128,7 +131,7 @@ const SCENES = { '밤거리': ['HONG KONG', 1250, 30], '밝은 실내': INDOOR, 
 let app = 0, photo = 0, seconds = 1;
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
-document.querySelector('main').innerHTML = apps.map(({ id, a, b }) => `<div class="phone" id="${id}" style="--a:${a};--b:${b}">
+document.querySelector('main').innerHTML = apps.map(({ id, name, a, b }) => `<div class="phone" id="${id}" style="--a:${a};--b:${b}">
   <div class="island"></div>
   <div class="shot"><img alt=""><div class="lines"></div></div>
   <p class="info"><span class="place"></span><span>79%</span><span></span></p>
@@ -142,6 +145,7 @@ document.querySelector('main').innerHTML = apps.map(({ id, a, b }) => `<div clas
   <button class="shutter" style="${at(keys + 22, 257, 104)}" data-act="shoot" aria-label="촬영"></button>
   <div class="dialog"><div role="dialog" aria-label="필름 버전"><p>필름 버전</p>${PHOTOS[0][id].map((_, i) => `<button data-v="${i}"></button>`).join('')}<button data-option="배경 흐림">배경 흐림 끄기</button><button data-option="RAW">RAW 끄기</button></div><div><button class="cancel">취소</button></div></div>
   <div class="result"><div class="bar"><button class="back">‹ 찍은 사진</button><b>찍은 사진</b><button class="close">닫기</button></div><div class="list"></div><div class="large"><img alt="찍은 사진"></div></div>
+  <div class="splash mono"><canvas></canvas><span>BDNM ${name}</span></div>
 </div>`).join('');
 
 const updates = apps.map((app) => {
@@ -213,6 +217,18 @@ const updates = apps.map((app) => {
   return update;
 });
 
+// 스플래시. 앱에서는 거리 모델을 준비하는 동안 보이고 길어도 10초다. 목업에서는 띠가 두 바퀴 돈다.
+const launch = () => {
+  const { id, ...colors } = apps[app], phone = document.getElementById(id), canvas = phone.querySelector('.splash canvas'), started = performance.now();
+  if (phone.classList.contains('launching')) return;
+  phone.classList.add('launching');
+  const turn = (now) => {
+    const time = Math.max(0, now - started);
+    if (time >= ringLength * 2) return phone.classList.remove('launching');
+    drawRing(canvas, colors, time % ringLength, 64); requestAnimationFrame(turn);
+  };
+  requestAnimationFrame(turn);
+};
 const picker = (id, names, get, set) => {
   const box = document.getElementById(id), mark = () => [...box.children].forEach((b, i) => { b.classList.toggle('on', i === get()); b.setAttribute('aria-pressed', i === get()); });
   box.innerHTML = names.map((name) => `<button>${name}</button>`).join('');
@@ -221,11 +237,11 @@ const picker = (id, names, get, set) => {
 };
 const refresh = () => { apps.forEach(({ id }, i) => { document.getElementById(id).hidden = i !== app; }); updates.forEach((update) => update()); };
 const times = [.5, 1, 2];
-picker('apps', apps.map((a) => a.name), () => app, (i) => { app = i; });
+picker('apps', apps.map((a) => a.name), () => app, (i) => { app = i; launch(); });
 picker('photos', PHOTOS.map((p) => p.name), () => photo, (i) => { photo = i; });
 picker('times', times.map((t) => `처리 ${t}초`), () => times.indexOf(seconds), (i) => { seconds = times[i]; });
 const fit = () => document.documentElement.style.setProperty('--fit', Math.min(1, (document.documentElement.clientWidth - 48) / 852));
-addEventListener('resize', fit); fit(); refresh();
+addEventListener('resize', fit); fit(); refresh(); launch();
 </script>
 </body>
 </html>
