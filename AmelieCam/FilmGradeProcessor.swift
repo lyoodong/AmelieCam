@@ -57,7 +57,8 @@ final class FilmGradeProcessor: @unchecked Sendable {
         guard let input = isRAW ? Self.developRAW(photoData)
                 : CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         var source = pixels(from: input.cropped(to: Self.center(of: input.extent, field: info.field)), scale: 1)
-        if shot.blursBackground, let blurred = lensBlur.apply(to: source, focus: Self.focus(of: info), colorSpace: colorSpace) {
+        if shot.blursBackground, let blurred = lensBlur.apply(to: source, focus: Self.focus(of: info), diopters: info.diopters,
+                                                               turns: info.uprightTurns, colorSpace: colorSpace) {
             source = blurred
         }
         let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
@@ -71,8 +72,10 @@ final class FilmGradeProcessor: @unchecked Sendable {
             tiff[kCGImagePropertyTIFFOrientation as String] = 1
             properties[kCGImagePropertyTIFFDictionary as String] = tiff
         }
-        if info.field < 1, var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
-            exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = 35 // 잘라서 맞춘 화각
+        if var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
+            if info.field < 1 { exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = 35 } // 잘라서 맞춘 화각
+            // 임시: 배경 흐림의 거리 계산을 기종에 맞추려고 렌즈 위치를 남긴다.
+            exif[kCGImagePropertyExifUserComment as String] = String(format: "lens %.3f", info.lensPosition)
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

@@ -1,5 +1,6 @@
 // 앱의 배경 흐림을 명령줄에서 돌린다. engine.py가 컴파일해서 쓴다.
 // 사용법: blur 입력.rgba 폭 높이 거리.f32 폭 높이 출력.rgba 초점x 초점y [초점x 초점y]...
+// 환경 변수 DIOPTERS는 초점까지의 거리(m)의 역수. 없으면 1.
 // 환경 변수 SUBJECT에 입력과 같은 크기의 물체 그림(1바이트 회색)을 주면 그 물체를 통째로 선명하게 둔다.
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@ int main(int count, char **args) {
     uint8_t *subject = getenv("SUBJECT") ? read_file(getenv("SUBJECT"), size / 4) : NULL;
     clock_t start = clock();
     lb_job *job = lb_create(source, width, height, depth, depth_width, depth_height, focus, points,
+                            getenv("DIOPTERS") ? (float)atof(getenv("DIOPTERS")) : 1,
                             subject, width, height, result);
     if (!job) return 4;
     fprintf(stderr, "준비 %.0fms", (double)(clock() - start) * 1000 / CLOCKS_PER_SEC);

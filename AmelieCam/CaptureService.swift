@@ -7,8 +7,14 @@ struct CaptureInfo {
     var shot = ShotSettings()
     /// 카메라 화면을 바로 세우려고 돌린 각도. 0 아니면 180.
     var angle: CGFloat = 0
+    /// 저장하는 사진 속 장면을 똑바로 세우려면 시계 방향으로 90도씩 몇 번 돌려야 하는지. 세로로 들고 찍으면 1이나 3이다.
+    var uprightTurns = 0
     /// 카메라 화면의 폭에서 35mm 화각이 차지하는 비율.
     var field: CGFloat = 1
+    /// 찍는 순간의 렌즈 위치. 0이 가장 가까운 초점이다.
+    var lensPosition: Float = 0
+    /// 렌즈가 초점을 맞춘 거리(m)의 역수. 멀수록 0에 가깝다.
+    var diopters: Float = 0
 }
 
 /// AVCaptureSession 담당. 세션 관련 작업은 모두 sessionQueue에서 수행한다.
@@ -50,7 +56,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         }
     }
 
-    func capture(_ shot: ShotSettings, rotationAngle: CGFloat) {
+    func capture(_ shot: ShotSettings, rotationAngle: CGFloat, uprightTurns: Int) {
         sessionQueue.async { [self] in
             guard session.isRunning, let connection = photoOutput.connection(with: .video), connection.isActive else {
                 onPhoto?(.failure(CaptureError.cameraUnavailable), CaptureInfo(shot: shot))
@@ -60,7 +66,11 @@ final class CaptureService: NSObject, @unchecked Sendable {
             if connection.isVideoRotationAngleSupported(rotationAngle) {
                 connection.videoRotationAngle = rotationAngle
             }
-            pending = CaptureInfo(shot: shot, angle: rotationAngle, field: field)
+            pending = CaptureInfo(shot: shot, angle: rotationAngle, uprightTurns: uprightTurns, field: field)
+            if let device = input?.device {
+                pending.lensPosition = device.lensPosition
+                pending.diopters = Self.diopters(of: device)
+            }
             isDelivered = false
 
             let settings = makeSettings(usesRAW: shot.usesRAW)
@@ -71,6 +81,14 @@ final class CaptureService: NSObject, @unchecked Sendable {
             }
             photoOutput.capturePhoto(with: settings, delegate: self)
         }
+    }
+
+    /// 렌즈 위치로 초점 거리를 어림한다. 렌즈는 거리의 역수에 비례해 움직인다.
+    /// 무한히 먼 곳의 위치는 애플이 알려 주지 않아 아이폰 13 프로 맥스에서 알려진 값을 쓴다. 기종마다 조금 다를 수 있다.
+    private static func diopters(of device: AVCaptureDevice) -> Float {
+        let infinity: Float = 0.81
+        let closest = device.minimumFocusDistance > 0 ? Float(device.minimumFocusDistance) / 1000 : 0.2
+        return max(0, 1 - device.lensPosition / infinity) / closest
     }
 
     private func makeSettings(usesRAW: Bool) -> AVCapturePhotoSettings {

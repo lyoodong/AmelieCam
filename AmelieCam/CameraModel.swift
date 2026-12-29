@@ -37,6 +37,7 @@ final class CameraModel: ObservableObject {
     private var subjectObserver: NSObjectProtocol?
     /// 사진은 늘 가로로 저장하므로 0(다이내믹 아일랜드가 왼쪽) 아니면 180이다.
     private var captureAngle: CGFloat = 0
+    private var uprightTurns = 0
     private var isActive = false
 
     init() {
@@ -115,7 +116,7 @@ final class CameraModel: ObservableObject {
         guard status == .ready, !isBusy else { return }
         isBusy = true
         developing += 1
-        service.capture(shot, rotationAngle: captureAngle)
+        service.capture(shot, rotationAngle: captureAngle, uprightTurns: uprightTurns)
     }
 
     func select(_ ratio: FrameRatio) {
@@ -196,6 +197,7 @@ final class CameraModel: ObservableObject {
     private func rotationChanged(_ angle: CGFloat) {
         // 세로로 들고 찍어도 뷰파인더에 보이는 그대로 가로로 둔다. 반대로 뒤집어 든 가로만 바로 세운다.
         captureAngle = angle == 180 ? 180 : 0
+        uprightTurns = (Int((angle - captureAngle) / 90) % 4 + 4) % 4
     }
 
     private func finish(_ outcome: Result<SavedPhoto, DevelopError>, thumbnail: UIImage?) {

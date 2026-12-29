@@ -13,6 +13,20 @@ struct Pixels {
         data = Data(count: width * height * 4)
     }
 
+    /// 시계 방향으로 90도씩 `quarters`번 돌린 사진.
+    func turned(_ quarters: Int) -> Pixels {
+        guard quarters % 4 != 0 else { return self }
+        let swaps = quarters % 2 != 0
+        var result = Pixels(width: swaps ? height : width, height: swaps ? width : height)
+        data.withUnsafeBytes { input in
+            result.data.withUnsafeMutableBytes { output in
+                lb_turn(input.bindMemory(to: UInt8.self).baseAddress, Int32(width), Int32(height), Int32(quarters),
+                        output.bindMemory(to: UInt8.self).baseAddress)
+            }
+        }
+        return result
+    }
+
     func makeImage(colorSpace: CGColorSpace) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,

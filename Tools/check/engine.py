@@ -81,6 +81,23 @@ with tempfile.TemporaryDirectory() as name:
     report(grains[None] == grains["0.28"] and spread["0.28"] > spread["0.19"] > spread["0.10"] > 0,
            f"입자 세기: 0.28은 기본값과 동일, 밝기 폭 {spread['0.28']} > {spread['0.19']} > {spread['0.10']}")
 
+    # 초점이 멀수록 덜 흐려야 하고, 거리가 고르게 변하면 흐림도 끊기지 않고 커져야 한다.
+    subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app,
+                    here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)
+    depth, width, height = folder / "ramp.f32", 1200, 300
+    depth.write_bytes(b"".join(struct.pack("<f", 1 - 0.9 * x / 119) for _ in range(30) for x in range(120)))
+    source.write_bytes(bytes(value for x in range(width) for value in ((230,) * 3 if x // 4 % 2 else (20,) * 3) + (255,)) * height)
+    contrasts = {}
+    for diopters in ("2", "0.5"):
+        subprocess.run([folder / "blur", source, str(width), str(height), depth, "120", "30", folder / "blur.out", "0", "0.5"],
+                       check=True, capture_output=True, env={**os.environ, "DIOPTERS": diopters})
+        line = (folder / "blur.out").read_bytes()[height // 2 * width * 4:][:width * 4:4]
+        contrasts[diopters] = [max(line[x:x + 24]) - min(line[x:x + 24]) for x in range(0, width - 24, 24)]
+    near, far = contrasts["2"], contrasts["0.5"]
+    jump = max(a - b for a, b in zip(far, far[1:]))
+    report(sum(near) < sum(far) and near[0] == far[0] == 210 and jump < 70,
+           f"흐림의 변화: 2m 초점이 50cm 초점보다 선명({sum(far) // len(far)} > {sum(near) // len(near)}), 옆 칸과의 최대 차이 {jump}")
+
     # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 큰 사진은 줄여서 흐리는 길을 지난다.
     subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app,
                     here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)
@@ -90,7 +107,7 @@ with tempfile.TemporaryDirectory() as name:
         stripes = bytes(value for x in range(width) for value in ((230,) * 3 if x // 6 % 2 else (20,) * 3) + (255,)) * height
         source.write_bytes(stripes)
         run = subprocess.run([folder / "blur", source, str(width), str(height), depth, "40", "30", folder / "blur.out",
-                              "0.25", "0.5"], capture_output=True, text=True)
+                              "0.25", "0.5"], capture_output=True, text=True, env={**os.environ, "DIOPTERS": "2"})
         if run.returncode:
             report(False, f"배경 흐림 {width}x{height}: {run.stderr[:600]}")
             continue
@@ -103,7 +120,7 @@ with tempfile.TemporaryDirectory() as name:
         subject = folder / "subject.gray"
         subject.write_bytes(bytes(255 if x < width * 3 // 4 else 0 for x in range(width)) * height)
         run = subprocess.run([folder / "blur", source, str(width), str(height), depth, "40", "30", folder / "blur.out",
-                              "0.25", "0.5"], capture_output=True, text=True, env={**os.environ, "SUBJECT": str(subject)})
+                              "0.25", "0.5"], capture_output=True, text=True, env={**os.environ, "DIOPTERS": "2", "SUBJECT": str(subject)})
         if run.returncode:
             report(False, f"물체 {width}x{height}: {run.stderr[:600]}")
             continue

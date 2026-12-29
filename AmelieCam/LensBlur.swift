@@ -17,11 +17,20 @@ final class LensBlur {
     /// 모델을 미리 불러온다.
     func prepare() { _ = model }
 
-    /// `focus`는 눌러서 초점을 맞춘 곳(0~1, 좌상단 원점). 거리를 추정하지 못하면 nil.
-    func apply(to source: Pixels, focus: CGPoint?, colorSpace: CGColorSpace) -> Pixels? {
+    /// `focus`는 눌러서 초점을 맞춘 곳(0~1, 좌상단 원점), `diopters`는 렌즈가 초점을 맞춘 거리(m)의 역수.
+    /// 장면이 누워 있으면 거리를 틀리게 추정하므로 `turns`만큼 세워서 처리하고 다시 눕힌다. 거리를 추정하지 못하면 nil.
+    func apply(to source: Pixels, focus: CGPoint?, diopters: Float, turns: Int, colorSpace: CGColorSpace) -> Pixels? {
+        var point = focus
+        for _ in 0..<turns { point = point.map { CGPoint(x: 1 - $0.y, y: $0.x) } }
+        return blur(source.turned(turns), focus: point, diopters: diopters, colorSpace: colorSpace)?.turned((4 - turns) % 4)
+    }
+
+    private func blur(_ source: Pixels, focus: CGPoint?, diopters: Float, colorSpace: CGColorSpace) -> Pixels? {
         guard let depth = estimateDepth(of: source) else { return nil }
         let vision = source.makeImage(colorSpace: colorSpace).map { VNImageRequestHandler(cgImage: $0, options: [:]) }
-        let points = focusPoints(tapped: focus, vision: vision)
+        let faces = focus == nil ? vision.map(findFaces) ?? [] : []
+        let points = focusPoints(tapped: focus, faces: faces)
+        let distance = Self.diopters(of: faces, in: source) ?? diopters
         let subject = vision.flatMap { findSubject(at: points, vision: $0) }
         var result = Pixels(width: source.width, height: source.height)
         // C가 흐림을 다 계산할 때까지 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
@@ -30,7 +39,7 @@ final class LensBlur {
                 result.data.withUnsafeMutableBytes { output -> Bool in
                     guard let job = lb_create(input.bindMemory(to: UInt8.self).baseAddress, Int32(source.width), Int32(source.height),
                                               depth.values, Int32(depth.width), Int32(depth.height),
-                                              points, Int32(points.count),
+                                              points, Int32(points.count), distance,
                                               subject == nil ? nil : mask.baseAddress,
                                               Int32(subject?.width ?? 0), Int32(subject?.height ?? 0),
                                               output.bindMemory(to: UInt8.self).baseAddress) else { return false }
@@ -97,20 +106,27 @@ final class LensBlur {
 
     // MARK: - 초점
 
-    /// 누른 곳이 있으면 그곳, 없으면 얼굴들, 얼굴도 없으면 한가운데.
-    /// 얼굴이 여럿이면 모두 선명하게 둔다. 멀리 지나가는 사람은 뺀다.
-    private func focusPoints(tapped: CGPoint?, vision: VNImageRequestHandler?) -> [lb_point] {
-        if let tapped { return [lb_point(x: Float(tapped.x), y: Float(tapped.y))] }
-        var faces: [CGRect] = []
-        if let vision {
-            let request = VNDetectFaceRectanglesRequest()
-            try? vision.perform([request])
-            faces = (request.results ?? []).map(\.boundingBox)
-        }
+    /// 얼굴들의 자리(0~1, 좌하단 원점). 멀리 지나가는 사람은 뺀다.
+    private func findFaces(vision: VNImageRequestHandler) -> [CGRect] {
+        let request = VNDetectFaceRectanglesRequest()
+        try? vision.perform([request])
+        let faces = (request.results ?? []).map(\.boundingBox)
         let largest = faces.map(\.height).max() ?? 0
-        let points = faces.filter { $0.height > 0.04 && $0.height > largest * 0.4 }
-            .map { lb_point(x: Float($0.midX), y: Float(1 - $0.midY)) } // Vision은 원점이 좌하단이다
-        return points.isEmpty ? [lb_point(x: 0.5, y: 0.5)] : points
+        return faces.filter { $0.height > 0.04 && $0.height > largest * 0.4 }
+    }
+
+    /// 누른 곳이 있으면 그곳, 없으면 얼굴 모두, 얼굴도 없으면 한가운데.
+    private func focusPoints(tapped: CGPoint?, faces: [CGRect]) -> [lb_point] {
+        if let tapped { return [lb_point(x: Float(tapped.x), y: Float(tapped.y))] }
+        if faces.isEmpty { return [lb_point(x: 0.5, y: 0.5)] }
+        return faces.map { lb_point(x: Float($0.midX), y: Float(1 - $0.midY)) }
+    }
+
+    /// 얼굴의 크기는 비슷하므로(약 20cm) 가장 큰 얼굴로 거리를 안다. 렌즈 위치보다 정확하다.
+    private static func diopters(of faces: [CGRect], in source: Pixels) -> Float? {
+        guard let largest = faces.map(\.height).max() else { return nil }
+        let share = Float(largest) * Float(source.height) / Float(max(source.width, source.height))
+        return share * (36.0 / 35) / 0.2 // 35mm 화각의 긴 변은 1m 앞에서 36/35m다
     }
 
     // MARK: - 물체

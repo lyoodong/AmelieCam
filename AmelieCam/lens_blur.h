@@ -15,14 +15,18 @@ typedef struct {
 void lb_shrink(const uint8_t *src, int32_t src_width, int32_t src_height,
                uint8_t *dst, int32_t row_bytes, int32_t width, int32_t height);
 
+// RGBA8 사진을 시계 방향으로 90도씩 quarters번 돌린다. 90도나 270도면 dst는 height×width다.
+void lb_turn(const uint8_t *src, int32_t width, int32_t height, int32_t quarters, uint8_t *dst);
+
 // src, dst: 같은 크기의 RGBA8. 줄 사이 여백 없음.
-// depth: 같은 구도의 거리. 가까울수록 크고 단위는 상관없다.
+// depth: 같은 구도의 거리. 거리의 역수에 비례하고(가까울수록 크고 무한히 멀면 0) 단위는 상관없다.
 // focus: 선명해야 하는 곳. 여러 곳이면 그 사이의 거리도 모두 선명하다.
+// diopters: focus 가운데 가장 가까운 곳까지의 거리(m)의 역수. 멀리 맞출수록 덜 흐리다.
 // subject: 초점이 맞은 물체를 255로 칠한 같은 구도의 그림. 거리와 상관없이 통째로 선명하다. 없으면 NULL.
 //          lb_destroy까지 살아 있어야 한다.
 lb_job *lb_create(const uint8_t *src, int32_t width, int32_t height,
                   const float *depth, int32_t depth_width, int32_t depth_height,
-                  const lb_point *focus, int32_t focus_count,
+                  const lb_point *focus, int32_t focus_count, float diopters,
                   const uint8_t *subject, int32_t subject_width, int32_t subject_height, uint8_t *dst);
 void lb_destroy(lb_job *job);
 
