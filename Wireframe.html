@@ -52,10 +52,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .alert div { display: flex; border-top: 1.5px solid var(--line); } .alert div span { flex: 1; padding: 11px; font-size: 16px; } .alert div span + span { border-left: 1.5px solid var(--line); }
 .nav { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: grid; place-items: center; border-bottom: 1.5px solid var(--line); font-size: 17px; font-weight: 600; }
 .nav span { position: absolute; font-weight: 500; } .nav .l { left: 75px; } .nav .r { right: 75px; }
-.sheet { position: absolute; left: 246px; width: 360px; bottom: 21px; text-align: center; }
+.sheet { position: absolute; left: 16px; width: 360px; bottom: 34px; text-align: center; }
 .sheet div { border: 1.5px solid var(--ink); border-radius: 14px; background: #fff; overflow: hidden; } .sheet div + div { margin-top: 8px; padding: 11px; font-size: 18px; font-weight: 600; }
 .sheet p { margin: 0; padding: 14px 24px; font-size: 13px; color: #5c5c5c; border-bottom: 1.5px solid var(--line); } .sheet strong { display: block; padding: 11px; font-size: 18px; font-weight: 500; }
 .home { position: absolute; left: 50%; bottom: 8px; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--ink); }
+
+/* 세로 화면: 폭 852 자리의 가운데에 둔다 */
+.phone.upright { inset: 0 auto auto 229.5px; width: 393px; height: 852px; } .frame.tall > h2 { left: 229.5px; width: 393px; }
+.upright .island { left: 133.5px; top: 11px; width: 126px; height: 37px; } .upright .nav { top: 59px; } .upright .nav .l { left: 16px; } .upright .nav .r { right: 16px; }
+.sideways { position: absolute; left: 229.5px; top: -229.5px; width: 393px; height: 852px; transform: rotate(90deg); }
+.panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 360px; text-align: center; font-size: 17px; }
+.panel div { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid var(--ink); border-radius: 14px; background: #fff; } .panel div + div { margin-top: 8px; font-weight: 600; } .panel p { grid-column: 1 / -1; margin: 0; padding: 12px; font-size: 14px; } .panel span { padding: 11px; } .panel div + div span { grid-column: 1 / -1; }
 
 /* 설명 */
 .pin { position: absolute; display: grid; place-items: center; width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: var(--flow); color: #fff; font-size: 18px; font-weight: 700; }
@@ -91,6 +98,9 @@ const box = (r) => `left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.hei
 const pill = (items, selected, width, style = '') => `<div class="pill" style="${style}">${items.map((item, i) => `<span class="${i === selected ? 'sel' : ''}" style="width:${width - 8}px">${item}</span>`).join('')}</div>`;
 const gridIcon = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2b2b2b" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const phone = (content, home = true) => `<div class="phone">${content}<div class="island"></div>${home ? '<div class="home"></div>' : ''}</div>`;
+const upright = (content) => `<div class="phone upright">${content}<div class="island"></div><div class="home"></div></div>`;
+const sideways = (content) => `<div class="sideways">${content}</div>`; // 권한을 묻는 시스템 창은 세로로 떠서 옆으로 눕는다
+const panel = (title, items, close) => `<div class="shade"></div><div class="panel"><div><p>${title}</p>${items.map((item) => `<span>${item}</span>`).join('')}</div><div><span>${close}</span></div></div>`;
 const round = ([x, y], size) => `left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px`;
 
 function camera({ ratio = 1.43, grid = true, caption = '실시간 프리뷰\n(필터 없음)', busy = false, ready = true, inside = '', over = '' } = {}) {
@@ -105,33 +115,32 @@ function camera({ ratio = 1.43, grid = true, caption = '실시간 프리뷰\n(�
     <div class="round${off}" style="${round(at.grid, 44)}"><i style="background:none;border:0${grid ? '' : ';opacity:.4'}">${gridIcon}</i></div>
     <div class="round${off}" style="${round(at.version, 44)};font-size:12px;font-weight:600">V6</div>${over}`, false);
 }
-const list5 = W - SAFE.side * 2, cell = (list5 - 8) / 5, saved = (x, y, width, height, inside = '') => `<div class="photo" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;border:0">${inside}</div>`;
-const album = (count) => phone(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
-  ? Array.from({ length: count }, (_, i) => saved(SAFE.side + i % 5 * (cell + 2), 46 + Math.floor(i / 5) * (cell + 2), cell, cell)).join('')
+const cell = (H - 4) / 3, saved = (x, y, width, height, inside = '') => `<div class="photo" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;border:0">${inside}</div>`;
+const album = (count) => upright(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
+  ? Array.from({ length: count }, (_, i) => saved(i % 3 * (cell + 2), 105 + Math.floor(i / 3) * (cell + 2), cell, cell)).join('')
   : '<div class="msg" style="color:#6a6a6a">찍은 사진이 없습니다.</div>'));
-const shown = H - 44 - SAFE.bottom, shownWidth = shown * 1.43;
-const pager = (over = '') => phone(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div>${saved((W - shownWidth) / 2, 45, shownWidth, shown, '<div class="cap">찍은 사진 (필터 적용)\n← 좌우로 넘기기 →</div>')}${over}`);
+const pager = (over = '') => upright(`<div class="nav"><span class="l">‹ 찍은 사진</span><span class="r">삭제</span></div>${saved(0, 461 - H / 1.43 / 2, H, H / 1.43, '<div class="cap">찍은 사진 (필터 적용)\n← 좌우로 넘기기 →</div>')}${over}`);
 
 const tall = finder(1.43), wide = finder(2.39), pins = [[tall.y + 40, tall.x + 40], [H / 2, tall.x - 26], [tall.y - 16, tall.x + tall.width / 2 + 50], [at.ratio[1], PANEL - 24], [at.shutter[1], at.shutter[0]], [at.album[1] + 42, at.album[0]], [at.grid[1] + 42, at.grid[0]], [at.version[1] + 42, at.version[0]]];
 const spec = [['프리뷰', `필터 없이 카메라 그대로 보여 준다. 필터는 찍은 사진에서만 보인다. 1.43:1은 ${Math.round(tall.width)}×${Math.round(tall.height)}, 2.39:1은 ${Math.round(wide.width)}×${Math.round(wide.height)}`], ['배경', '프리뷰에서 뽑은 색. 위아래 여백 32에도 보인다. 프리뷰 양옆에서 가장 밝고 화면 양 끝으로 갈수록 어두워진다. 저장하는 사진에는 테두리가 없다'], ['촬영 정보', '위는 도시 이름과 배터리, 아래는 ISO, 조리개, 셔터 속도. 뷰파인더를 따라 움직인다. 위치 권한이 없으면 도시 이름만 비운다'], ['화면비 스위치', '1.43:1과 2.39:1. 148×48. 어디를 눌러도 다른 쪽으로 넘어간다'], ['셔터', '지름 104의 얇은 링. 색은 앱의 상징색 두 개. 누르면 살짝 작아진다'], ['찍은 사진', '지름 44. 마지막 사진을 보여 준다. 처리하는 동안 상징색 띠가 둘레를 돈다. 사진이 없으면 누를 수 없다'], ['격자', '지름 44. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '지름 44. 누르면 필름 버전을 고르는 창이 뜬다. 배경 흐림과 RAW도 여기서 켜고 끈다. 선택을 기억한다']];
 const apps = [['BDNM T&amp;O', '청록·주황', 3], ['BDNM G&amp;R', '초록·빨강', 6], ['BDNM P&amp;Y', '보라·노랑', 3]];
 
-// 화면: [번호와 이름, 열, 행, 내용]
+// 화면: [이름, 열, 행, 내용, 세로 화면인지]
 const X = (col) => col * (W + 300), Y = (row) => row * 820;
 const rows = ['촬영 화면의 다른 상태', '기본 흐름', '버전 고르기와 찍은 사진'];
 const frames = {
   denied: ['권한 없음', 0, 0, camera({ ready: false, inside: '<div class="msg">카메라 권한이 필요합니다.<br><span class="solid">설정 열기</span></div>' })],
   wide: ['촬영 2.39:1, 격자 끔', 1, 0, camera({ ratio: 2.39, grid: false })],
   focus: ['초점 맞추기', 2, 0, camera({ caption: '', inside: `<div class="focus big" style="left:${tall.width * .6 - 54}px;top:${tall.height * .4 - 54}px"></div><div class="focus" style="left:${tall.width * .6 - 36}px;top:${tall.height * .4 - 36}px"></div><div class="msg" style="top:68%;font-size:15px;color:#4a4a4a">1.5배 크기에서 줄어들고<br>1.2초 뒤 사라진다</div>` })],
-  first: ['첫 실행', 0, 1, camera({ ready: false, over: '<div class="shade"></div><div class="alert"><p><b>카메라 접근 요청</b>필름 룩 사진을 촬영하기 위해<br>카메라를 사용합니다.</p><div><span>허용 안 함</span><span>허용</span></div></div>' })],
+  first: ['첫 실행', 0, 1, camera({ ready: false, over: '<div class="shade"></div>' + sideways('<div class="alert"><p><b>카메라 접근 요청</b>필름 룩 사진을 촬영하기 위해<br>카메라를 사용합니다.</p><div><span>허용 안 함</span><span>허용</span></div></div>') })],
   main: ['촬영 1.43:1', 1, 1, camera()],
   saving: ['촬영 후 처리 중', 2, 1, camera({ caption: '', inside: '<div class="msg" style="font-size:15px;top:34%">찍는 순간 프리뷰가 잠깐 흐려지고,<br>처리하는 동안 찍은 사진 버튼 둘레에 띠가 돈다.<br>끝나면 버튼의 사진이 바뀐다</div>', over: `<svg class="abs" style="left:${at.album[0] - 28}px;top:${at.album[1] - 28}px" width="56" height="56" viewBox="0 0 68 68" fill="none" stroke="var(--flow)" stroke-width="5" stroke-linecap="round"><path d="M34 4a30 30 0 1 1 -28 20"/></svg>` })],
-  failed: ['저장 실패', 3, 1, camera({ over: '<div class="shade"></div><div class="alert"><p><b>알림</b>사진을 저장하지 못했습니다.<br>저장 공간을 확인해 주세요.</p><div><span>확인</span></div></div>' })],
-  versions: ['버전 고르기 (임시)', 0, 2, camera({ over: '<div class="shade"></div><div class="sheet"><div><p>필름 버전</p>' + ['V1', 'V2', 'V3', 'V4', 'V5', 'V6 (사용 중)', '배경 흐림 끄기', 'RAW 끄기'].map((name) => `<strong style="padding:3px;font-size:16px;border-top:1px solid var(--fill)">${name}</strong>`).join('') + '</div><div>취소</div></div>' })],
-  album: ['찍은 사진 목록', 1, 2, album(11)],
-  pager: ['크게 보기', 2, 2, pager()],
-  remove: ['삭제 확인', 3, 2, pager('<div class="shade"></div><div class="sheet"><div><p>이 앱의 목록에서만 지워지고, 사진 앱에 저장된 사진은 그대로 남습니다.</p><strong>목록에서 삭제</strong></div><div>취소</div></div>')],
-  empty: ['빈 목록', 4, 2, album(0)],
+  failed: ['저장 실패', 3, 1, camera({ over: panel('사진을 저장하지 못했습니다. 저장 공간을 확인해 주세요.', [], '확인') })],
+  versions: ['버전 고르기 (임시)', 0, 2, camera({ over: panel('필름 버전', ['V1', 'V2', 'V3', 'V4', 'V5', 'V6 (사용 중)', '배경 흐림 끄기', 'RAW 끄기'], '취소') })],
+  album: ['찍은 사진 목록', 1, 2, album(11), true],
+  pager: ['크게 보기', 2, 2, pager(), true],
+  remove: ['삭제 확인', 3, 2, pager('<div class="shade"></div><div class="sheet"><div><p>이 앱의 목록에서만 지워지고, 사진 앱에 저장된 사진은 그대로 남습니다.</p><strong>목록에서 삭제</strong></div><div>취소</div></div>'), true],
+  empty: ['빈 목록', 4, 2, album(0), true],
   spec: ['촬영 화면 구성', 3, 0, camera({ caption: '' }) + pins.map(([y, x], i) => `<span class="pin" style="left:${x}px;top:${y}px">${i + 1}</span>`).join('')],
 };
 // 연결: [출발, 도착, 설명, 양방향, 경로와 설명 위치]
@@ -147,8 +156,8 @@ const put = (html) => board.insertAdjacentHTML('beforeend', html);
 rows.forEach((title, row) => {
   put(`<div class="row-title" style="left:0;top:${Y(row) - 142}px">${title}</div>`);
   list.insertAdjacentHTML('beforeend', `<h3>${title}</h3>`);
-  Object.entries(frames).filter(([, frame]) => frame[2] === row).sort((a, b) => a[1][1] - b[1][1]).forEach(([id, [name, col, , html]]) => {
-    put(`<section class="frame" id="${id}" style="left:${X(col)}px;top:${Y(row)}px"><h2>${name}</h2>${html}</section>`);
+  Object.entries(frames).filter(([, frame]) => frame[2] === row).sort((a, b) => a[1][1] - b[1][1]).forEach(([id, [name, col, , html, tall]]) => {
+    put(`<section class="frame${tall ? ' tall' : ''}" id="${id}" style="left:${X(col)}px;top:${Y(row)}px"><h2>${name}</h2>${html}</section>`);
     list.insertAdjacentHTML('beforeend', `<button data-go="${id}">${name}</button>`);
   });
 });
@@ -157,13 +166,13 @@ put(`<div class="note" style="left:${X(3) + W + 60}px;top:${Y(0)}px;width:560px"
 put(`<div class="note" style="left:${X(4)}px;top:${Y(1) + 200}px;width:560px"><b>앱별 차이</b>화면은 셋 다 같고 색과 버전 수만 다르다.<table style="margin-top:20px">${apps.map(([name, color, count]) => `<tr><td><b>${name}</b>${color}</td><td style="text-align:right">${pill(Array.from({ length: count }, (_, i) => `V${i + 1}`), count - 1, 52)}</td></tr>`).join('')}</table></div>`);
 
 for (const [from, to, text, both, at = 0.5] of flows) {
-  const [, c1, r1] = frames[from], [, c2, r2] = frames[to], gap = 10;
+  const [, c1, r1, , t1] = frames[from], [, c2, r2, , t2] = frames[to], gap = 10, inset = (tall) => tall ? (W - H) / 2 : 0;
   let d, lx, ly;
   if (c1 === c2) { // 위아래
-    const down = r2 > r1, x = X(c1) + W * 0.75, y1 = Y(r1) + (down ? H + gap : -gap), y2 = Y(r2) + (down ? -gap : H + gap);
+    const down = r2 > r1, x = X(c1) + W * 0.6, y1 = Y(r1) + (down ? H + gap : -gap), y2 = Y(r2) + (down ? -gap : H + gap);
     d = `M${x} ${y1}V${y2}`; lx = x; ly = Math.min(y1, y2) + 70;
   } else {
-    const x1 = X(c1) + W + gap, x2 = X(c2) - gap, y1 = Y(r1) + H * at, y2 = Y(r2) + H * 0.5, mid = (x1 + x2) / 2;
+    const x1 = X(c1) + W - inset(t1) + gap, x2 = X(c2) + inset(t2) - gap, y1 = Y(r1) + H * at, y2 = Y(r2) + H * 0.5, mid = (x1 + x2) / 2;
     d = r1 === r2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}H${mid}V${y2}H${x2}`; lx = mid; ly = r1 === r2 ? y1 : y2 + (y1 - y2) * 0.35;
   }
   svg.insertAdjacentHTML('beforeend', `<path d="${d}" marker-end="url(#tip)"${both ? ' marker-start="url(#tip)"' : ''}/>`);
@@ -171,7 +180,7 @@ for (const [from, to, text, both, at = 0.5] of flows) {
 }
 
 // 이동과 확대
-const all = { x: 0, y: -150, width: X(4) + W, height: Y(2) + H + 150 };
+const all = { x: 0, y: -150, width: X(4) + W, height: Y(2) + W + 150 };
 let zoom = 1, px = 0, py = 0;
 function draw() {
   board.style.transform = `translate(${px}px, ${py}px) scale(${zoom})`;
@@ -192,7 +201,7 @@ function show(area, margin = 40) {
 function select(id) { document.querySelectorAll('.frame, #list button').forEach((el) => el.classList.toggle('on', (el.id || el.dataset.go) === id)); }
 list.addEventListener('click', (event) => {
   const id = event.target.dataset.go; if (!id) return;
-  select(id); show({ x: X(frames[id][1]), y: Y(frames[id][2]) - 30, width: W, height: H + 30 });
+  select(id); show({ x: X(frames[id][1]), y: Y(frames[id][2]) - 30, width: W, height: (frames[id][4] ? W : H) + 30 });
 });
 view.addEventListener('wheel', (event) => {
   event.preventDefault();

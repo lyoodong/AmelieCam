@@ -23,6 +23,8 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 /* 화면: 아이폰 15를 가로로 든 852×393. 위쪽(다이내믹 아일랜드)이 왼쪽이다. 홈 막대는 숨긴다. */
 .phone { position: relative; width: 852px; height: 393px; zoom: var(--fit, 1); overflow: hidden; border-radius: 52px; color: #fff; background: linear-gradient(90deg, var(--dark), var(--color) var(--left) var(--right), var(--dark)); transition: --left .25s, --right .25s; box-shadow: 0 0 0 9px #17181a, 0 26px 50px #0005; user-select: none; }
 .phone[hidden] { display: none; }
+/* 앱은 세로 고정이고 촬영 화면만 가로로 그린다. 찍은 사진을 볼 때는 전화기를 세워서 보여 준다. */
+.phone.reviewing { transform: rotate(90deg); margin: 229.5px 0; }
 .phone > * { position: absolute; }
 .island { left: 11px; top: 133.5px; width: 37px; height: 126px; border-radius: 19px; background: #000; }
 .shot { overflow: hidden; border-radius: 2px; background: #000; cursor: crosshair; } .shot, .info { transition: left .25s, top .25s, width .25s, height .25s; }
@@ -47,23 +49,23 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .shutter { border-radius: 50%; transition: transform .12s; } .shutter:active { transform: scale(.94); background: #ffffff1f; }
 .shutter::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(135deg, var(--a), var(--b)); mask: radial-gradient(circle closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
 .key canvas { position: absolute; inset: -1px; width: 44px; height: 44px; pointer-events: none; }
-/* 버전 선택 창. 실제 모양은 iOS가 정한다. */
-.dialog { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 21px; background: #0007; transition: opacity .2s, visibility .2s; }
+/* 버전 선택 창. 시스템 창은 세로로 뜨기 때문에 앱이 가로로 직접 그린다. */
+.dialog { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #0007; transition: opacity .2s, visibility .2s; }
 .phone:not(.choosing) .dialog { opacity: 0; visibility: hidden; }
-.dialog div { width: 360px; border-radius: 14px; max-height: 270px; overflow: auto; background: #2c2c2e; text-align: center; transition: transform .25s; } .phone:not(.choosing) .dialog div { transform: translateY(60px); }
-.dialog p { margin: 0; padding: 10px; font-size: 13px; font-weight: 600; color: #a0a0a5; }
-.dialog button { display: block; width: 100%; height: 50px; font-size: 19px; color: #0a84ff; } .dialog p + button, .dialog button + button { border-top: 1px solid #ffffff24; } .dialog .cancel { font-weight: 600; }
+.dialog div { width: 360px; border-radius: 14px; display: grid; grid-template-columns: 1fr 1fr; background: #2c2c2e; text-align: center; transition: transform .25s; } .phone:not(.choosing) .dialog div { transform: translateY(60px); }
+.dialog p, .dialog .cancel { grid-column: 1 / -1; } .dialog p { margin: 0; padding: 12px; font-size: 13px; font-weight: 600; color: #a0a0a5; }
+.dialog button { display: block; width: 100%; height: 48px; font-size: 17px; color: #fff; } .dialog .cancel { font-weight: 600; }
 /* 찍은 사진: 목록과 크게 보기 */
-.result { inset: 0; background: #000; } .phone:not(.reviewing) .result { display: none; }
-.bar { position: absolute; inset: 0 59px auto; display: grid; place-items: center; height: 44px; font-size: 17px; font-weight: 600; } .bar button { position: absolute; top: 0; height: 44px; font-weight: 500; } .back { left: 0; } .close { right: 0; }
-.list { position: absolute; inset: 44px 59px 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 145px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 145px; object-fit: cover; }
-.large { position: absolute; inset: 44px 59px 21px; } .large img { width: 100%; height: 100%; object-fit: contain; }
+.result { left: 229.5px; top: -229.5px; width: 393px; height: 852px; transform: rotate(-90deg); background: #000; } .phone:not(.reviewing) .result { display: none; }
+.bar { position: absolute; inset: 59px 16px auto; display: grid; place-items: center; height: 44px; font-size: 17px; font-weight: 600; } .bar button { position: absolute; top: 0; height: 44px; font-weight: 500; } .back { left: 0; } .close { right: 0; }
+.list { position: absolute; inset: 103px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 130px; gap: 2px; overflow: auto; } .list img { display: block; width: 100%; height: 130px; object-fit: cover; }
+.large { position: absolute; inset: 103px 0 34px; } .large img { width: 100%; height: 100%; object-fit: contain; }
 .one .list, .one .close, .one b, .result:not(.one) .back, .result:not(.one) .large { display: none; }
 @media (prefers-reduced-motion: reduce) { .phone, .shot, .info, .ratio::before, .dialog, .dialog div { transition: none; } }
 </style>
 </head>
 <body>
-<div class="intro"><h1>BDNM 목업 프레임</h1><p>가로 모드 기준이고 화면비는 1.43:1과 2.39:1입니다. 촬영한 결과는 격자 옆의 사진 버튼에서 볼 수 있습니다. 위치, 배터리, 노출 값은 예시입니다.</p><div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
+<div class="intro"><h1>BDNM 목업 프레임</h1><p>촬영 화면은 가로, 찍은 사진 화면은 세로입니다. 화면비는 1.43:1과 2.39:1입니다. 촬영한 결과는 격자 옆의 사진 버튼에서 볼 수 있습니다. 위치, 배터리, 노출 값은 예시입니다.</p><div class="picker" id="apps" role="group" aria-label="앱"></div><div class="picker" id="photos" role="group" aria-label="사진"></div><div class="picker" id="times" role="group" aria-label="사진 처리 시간"></div></div>
 <main></main>
 <script>
 // 사진: Wilfredo Rodríguez, Hong Kong night street 2, CC0 (위키미디어 공용). plain은 필터 없는 원본, 나머지는 앱 필터를 버전 순서대로 입힌 것
