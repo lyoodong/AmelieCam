@@ -47,10 +47,9 @@ main { display: grid; justify-content: center; padding: 0 16px 64px; }
 .ratio span { position: relative; opacity: .5; } .ratio:not(.wide) :first-child, .ratio.wide :last-child { opacity: 1; }
 /* 임시: 입자와 부드러움 슬라이더. 목업에서는 숫자만 바뀌고 사진은 그대로다. */
 .grain { display: grid; grid-template-columns: 1fr auto; gap: 4px 0; width: 148px; color: #ffffffd9; } .grain input { grid-column: 1 / -1; width: 100%; height: 28px; margin: 0; accent-color: #fff; }
-/* 셔터: 대표색으로 채운 원과, 왼쪽 아래 대각선에 나머지 색의 작은 점 */
-.shutter { border-radius: 50%; transition: transform .12s; } .shutter:active { transform: scale(.94); }
-.shutter::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--fill); }
-.shutter::after { content: ''; position: absolute; left: 0; bottom: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--dot); }
+/* 셔터: 앱의 상징색 두 개로 그린 얇은 링 */
+.shutter { border-radius: 50%; transition: transform .12s; } .shutter:active { transform: scale(.94); background: #ffffff1f; }
+.shutter::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(135deg, var(--a), var(--b)); mask: radial-gradient(circle closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
 .key canvas { position: absolute; inset: -1px; width: 44px; height: 44px; pointer-events: none; }
 /* 버전 선택 창. 시스템 창은 세로로 뜨기 때문에 앱이 가로로 직접 그린다. */
 .dialog { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #0007; transition: opacity .2s, visibility .2s; }
@@ -77,11 +76,10 @@ const PHOTOS = [{"name": "밤거리", "plain": {"src": "data:image/jpeg;base64,/
 <!-- 다른 시험 사진. 남의 사진이라 저장소에는 없고(gitignore), 파일이 없으면 위의 한 장만 나온다. -->
 <script src="MockupFrame.photos.js"></script>
 <script>
-// fill은 셔터, dot은 셔터 왼쪽 아래의 작은 점. 영화 스틸에서 잰 색이다(중경삼림 주황은 hkcolors 팔레트의 값).
 const apps = [
-  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435', fill: '#0A8243', dot: '#BC1B24' },
-  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539', fill: '#CA5909', dot: '#3B989E' },
-  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c', fill: '#5D17DD', dot: '#E1BF2C' },
+  { id: 'gnr', name: 'G&amp;R', a: '#4f9b35', b: '#cd4435' },
+  { id: 'tno', name: 'T&amp;O', a: '#2f8a7a', b: '#e68539' },
+  { id: 'pny', name: 'P&amp;Y', a: '#7a62cf', b: '#dcc23c' },
 ];
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
@@ -130,7 +128,7 @@ const SCENES = { '밤거리': ['HONG KONG', 1250, 30], '밝은 실내': INDOOR, 
 let app = 0, photo = 0, seconds = 1;
 const gridIcon = '<svg class="gridicon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><path d="M8.7 2V22M15.3 2V22M2 8.7H22M2 15.3H22"/></svg>';
 const at = (x, y, w) => `left:${x}px;top:${y}px;width:${w}px;height:${w}px`;
-document.querySelector('main').innerHTML = apps.map(({ id, fill, dot }) => `<div class="phone" id="${id}" style="--fill:${fill};--dot:${dot}">
+document.querySelector('main').innerHTML = apps.map(({ id, a, b }) => `<div class="phone" id="${id}" style="--a:${a};--b:${b}">
   <div class="island"></div>
   <div class="shot"><img alt=""><div class="lines"></div></div>
   <p class="info"><span class="place"></span><span>79%</span><span></span></p>
