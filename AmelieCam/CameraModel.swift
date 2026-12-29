@@ -21,6 +21,7 @@ final class CameraModel: ObservableObject {
     private static let versionKey = "versionOf\(Film.luts.count)"
     private static let blurKey = "blursBackground"
     private static let rawKey = "usesRAW"
+    private static let softnessKey = "softness"
     private static let grainKey = "grain"
     private nonisolated static let thumbnailEdge = 320
 
@@ -51,6 +52,9 @@ final class CameraModel: ObservableObject {
         }
         shot.blursBackground = UserDefaults.standard.object(forKey: Self.blurKey) as? Bool ?? true
         shot.usesRAW = UserDefaults.standard.object(forKey: Self.rawKey) as? Bool ?? true
+        if let saved = UserDefaults.standard.object(forKey: Self.softnessKey) as? Int, ShotSettings.softnessRange.contains(saved) {
+            shot.softness = saved
+        }
         if let saved = UserDefaults.standard.object(forKey: Self.grainKey) as? Int, ShotSettings.grainRange.contains(saved) {
             shot.grain = saved
         }
@@ -137,6 +141,12 @@ final class CameraModel: ObservableObject {
     func toggleRAW() {
         shot.usesRAW.toggle()
         UserDefaults.standard.set(shot.usesRAW, forKey: Self.rawKey)
+    }
+
+    func select(softness: Int) {
+        guard softness != shot.softness else { return }
+        shot.softness = softness
+        UserDefaults.standard.set(softness, forKey: Self.softnessKey)
     }
 
     func select(grain: Int) {

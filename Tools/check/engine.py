@@ -81,6 +81,18 @@ with tempfile.TemporaryDirectory() as name:
     report(grains[None] == grains["0.28"] and spread["0.28"] > spread["0.19"] > spread["0.10"] > 0,
            f"입자 세기: 0.28은 기본값과 동일, 밝기 폭 {spread['0.28']} > {spread['0.19']} > {spread['0.10']}")
 
+    # 부드러움 슬라이더: 3.1은 기본값과 똑같고, 낮출수록 윤곽이 또렷해야 한다.
+    source.write_bytes((bytes((70, 70, 70, 255)) * (gray_width // 2) + bytes((170, 170, 170, 255)) * (gray_width // 2)) * gray_height)
+    edges = {}
+    for soften in (None, "3.1", "1.0", "0"):
+        subprocess.run([folder / "safe", sorted((app.parent / "LUT").glob("*.cube"))[0], "143", "100", source,
+                        str(gray_width), str(gray_height), folder / "soften.out"], check=True,
+                       env={**os.environ, "GRAIN": "0", **({"SOFTEN": soften} if soften else {})})
+        edges[soften] = (folder / "soften.out").read_bytes()[8:]
+    steps = {soften: max(abs(a - b) for a, b in zip(middle(data)[1:], middle(data))) for soften, data in edges.items()}
+    report(edges[None] == edges["3.1"] and steps["3.1"] < steps["1.0"] < steps["0"],
+           f"부드러움: 3.1은 기본값과 동일, 윤곽의 가파르기 {steps['3.1']} < {steps['1.0']} < {steps['0']}")
+
     # 초점이 멀수록 덜 흐려야 하고, 거리가 고르게 변하면 흐림도 끊기지 않고 커져야 한다.
     subprocess.run(["gcc", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app,
                     here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)

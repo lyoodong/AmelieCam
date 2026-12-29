@@ -62,7 +62,8 @@ final class FilmGradeProcessor: @unchecked Sendable {
             source = blurred
         }
         let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
-        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED, grain: Float(shot.grain) / 100)?
+        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED,
+                                                               soften: Float(shot.softness) / 10, grain: Float(shot.grain) / 100)?
             .makeImage(colorSpace: colorSpace) else { return nil }
 
         var properties = metadata
@@ -74,8 +75,10 @@ final class FilmGradeProcessor: @unchecked Sendable {
         }
         if var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
             if info.field < 1 { exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = 35 } // 잘라서 맞춘 화각
-            // 임시: 배경 흐림의 거리 계산을 기종에 맞추려고 렌즈 위치를 남긴다.
-            exif[kCGImagePropertyExifUserComment as String] = String(format: "lens %.3f", info.lensPosition)
+            // 임시: 찍은 사진을 보고 값을 정하려고 렌즈 위치와 그때의 설정을 남긴다.
+            exif[kCGImagePropertyExifUserComment as String] = String(
+                format: "lens %.3f blur %d raw %d soften %.1f grain %.2f", info.lensPosition,
+                shot.blursBackground ? 1 : 0, isRAW ? 1 : 0, Double(shot.softness) / 10, Double(shot.grain) / 100)
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

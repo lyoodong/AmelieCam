@@ -31,6 +31,9 @@ struct ShotSettings {
     var blursBackground = true
     /// 아이폰이 보정하기 전의 RAW로 찍는다.
     var usesRAW = true
+    /// 윤곽을 푸는 정도(엔진의 soften). 0.1 단위의 정수라 31은 3.1이다. 작을수록 선명하다.
+    var softness = Self.softnessRange.upperBound
+    static let softnessRange = 0...31
     /// 필름 입자의 세기. 0.01 단위의 정수라 28은 0.28이다.
     var grain = Self.grainRange.upperBound
     static let grainRange = 10...28

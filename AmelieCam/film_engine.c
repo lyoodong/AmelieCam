@@ -278,7 +278,7 @@ static float *make_kernel(double sigma, int32_t *radius) {
 }
 
 fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width, int32_t height,
-                      fg_rect crop, uint8_t *dst, uint32_t seed, float grain_strength) {
+                      fg_rect crop, uint8_t *dst, uint32_t seed, float soften, float grain_strength) {
     if (!engine || !src || !dst || width < 1 || height < 1 || width > 16384 || height > 16384 ||
         crop.x < 0 || crop.y < 0 || crop.width < 1 || crop.height < 1 ||
         crop.x > width - crop.width || crop.y > height - crop.height) return NULL;
@@ -297,7 +297,7 @@ fg_job *fg_job_create(const fg_engine *engine, const uint8_t *src, int32_t width
     j->gw = (width + j->factor - 1) / j->factor;
     j->gh = (height + j->factor - 1) / j->factor;
     j->glow = malloc((size_t)j->gw * (size_t)j->gh * 5 * sizeof(float));
-    j->kernels[0] = make_kernel(engine->effects.soften * scale, &j->radii[0]);
+    j->kernels[0] = make_kernel((soften < 0 ? engine->effects.soften : soften) * scale, &j->radii[0]);
     j->kernels[1] = make_kernel(18 * scale / j->factor, &j->radii[1]);
     j->kernels[2] = make_kernel(60 * scale / j->factor, &j->radii[2]);
     double grain = 2.2 * scale;
