@@ -114,7 +114,7 @@ function camera({ ratio = 1.43, grid = true, caption = '실시간 프리뷰\n(�
     <div class="round${off}" style="${round(at.album, 44)}"><i style="font-size:11px">사진</i></div>
     <div class="round shutter${busy || !ready ? ' off' : ''}" style="${round(at.shutter, 104)}"></div>
     <div class="round${off}" style="${round(at.grid, 44)}"><i style="background:none;border:0${grid ? '' : ';opacity:.4'}">${gridIcon}</i></div>
-    <div class="round${off}" style="${round(at.version, 44)};font-size:12px;font-weight:600">V6</div>${slider(off, 148, '입자', '0.28')}${slider(off, 201, '부드러움', '3.1')}${over}`, false);
+    <div class="round${off}" style="${round(at.version, 44)};font-size:12px;font-weight:600">V7</div>${slider(off, 148, '입자', '0.28')}${slider(off, 201, '부드러움', '3.1')}${over}`, false);
 }
 const cell = (H - 4) / 3, saved = (x, y, width, height, inside = '') => `<div class="photo" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;border:0">${inside}</div>`;
 const album = (count) => upright(`<div class="nav">찍은 사진<span class="r">닫기</span></div>` + (count
@@ -124,7 +124,7 @@ const pager = (over = '') => upright(`<div class="nav"><span class="l">‹ 찍�
 
 const tall = finder(1.43), wide = finder(2.39), pins = [[tall.y + 40, tall.x + 40], [H / 2, tall.x - 26], [tall.y - 16, tall.x + tall.width / 2 + 50], [at.ratio[1], PANEL - 24], [at.shutter[1], at.shutter[0]], [at.album[1] + 42, at.album[0]], [at.grid[1] + 42, at.grid[0]], [at.version[1] + 42, at.version[0]], [200, PANEL - 24]];
 const spec = [['프리뷰', `필터 없이 카메라 그대로 보여 준다. 필터는 찍은 사진에서만 보인다. 1.43:1은 ${Math.round(tall.width)}×${Math.round(tall.height)}, 2.39:1은 ${Math.round(wide.width)}×${Math.round(wide.height)}`], ['배경', '프리뷰에서 뽑은 색. 위아래 여백 32에도 보인다. 프리뷰 양옆에서 가장 밝고 화면 양 끝으로 갈수록 어두워진다. 저장하는 사진에는 테두리가 없다'], ['촬영 정보', '위는 도시 이름과 배터리, 아래는 ISO, 조리개, 셔터 속도. 뷰파인더를 따라 움직인다. 위치 권한이 없으면 도시 이름만 비운다'], ['화면비 스위치', '1.43:1과 2.39:1. 148×48. 어디를 눌러도 다른 쪽으로 넘어간다'], ['셔터', '지름 104의 얇은 링. 색은 앱의 상징색 두 개. 누르면 살짝 작아진다'], ['찍은 사진', '지름 44. 마지막 사진을 보여 준다. 처리하는 동안 상징색 띠가 둘레를 돈다. 사진이 없으면 누를 수 없다'], ['격자', '지름 44. 3등분 선을 켜고 끈다. 선택을 기억한다'], ['버전 버튼 (임시)', '지름 44. 누르면 필름 버전을 고르는 창이 뜬다. 배경 흐림과 RAW도 여기서 켜고 끈다. 선택을 기억한다'], ['입자와 부드러움 슬라이더 (임시)', '입자는 0.10~0.28(처음 0.28), 부드러움은 0~3.1(처음 3.1, 낮출수록 또렷함). 프리뷰에는 안 보이고 찍은 사진에만 들어간다. 선택을 기억한다']];
-const apps = [['BDNM T&amp;O', '청록·주황', 4], ['BDNM G&amp;R', '초록·빨강', 6], ['BDNM P&amp;Y', '보라·노랑', 3]];
+const apps = [['BDNM T&amp;O', '청록·주황', 5], ['BDNM G&amp;R', '초록·빨강', 7], ['BDNM P&amp;Y', '보라·노랑', 4]];
 
 // 화면: [이름, 열, 행, 내용, 세로 화면인지]
 const X = (col) => col * (W + 300), Y = (row) => row * 820;
@@ -137,7 +137,7 @@ const frames = {
   main: ['촬영 1.43:1', 1, 1, camera()],
   saving: ['촬영 후 처리 중', 2, 1, camera({ caption: '', inside: '<div class="msg" style="font-size:15px;top:34%">찍는 순간 프리뷰가 잠깐 흐려지고,<br>처리하는 동안 찍은 사진 버튼 둘레에 띠가 돈다.<br>끝나면 버튼의 사진이 바뀐다</div>', over: `<svg class="abs" style="left:${at.album[0] - 28}px;top:${at.album[1] - 28}px" width="56" height="56" viewBox="0 0 68 68" fill="none" stroke="var(--flow)" stroke-width="5" stroke-linecap="round"><path d="M34 4a30 30 0 1 1 -28 20"/></svg>` })],
   failed: ['저장 실패', 3, 1, camera({ over: panel('사진을 저장하지 못했습니다. 저장 공간을 확인해 주세요.', [], '확인') })],
-  versions: ['버전 고르기 (임시)', 0, 2, camera({ over: panel('필름 버전', ['V1', 'V2', 'V3', 'V4', 'V5', 'V6 (사용 중)', '배경 흐림 끄기', 'RAW 끄기'], '취소') })],
+  versions: ['버전 고르기 (임시)', 0, 2, camera({ over: panel('필름 버전', ['V1', 'V2', 'V3', 'V4', 'V5', 'V6', 'V7 (사용 중)', '배경 흐림 끄기', 'RAW 끄기'], '취소') })],
   album: ['찍은 사진 목록', 1, 2, album(11), true],
   pager: ['크게 보기', 2, 2, pager(), true],
   remove: ['삭제 확인', 3, 2, pager('<div class="shade"></div><div class="sheet"><div><p>이 앱의 목록에서만 지워지고, 사진 앱에 저장된 사진은 그대로 남습니다.</p><strong>목록에서 삭제</strong></div><div>취소</div></div>'), true],
