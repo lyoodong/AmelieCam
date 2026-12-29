@@ -25,7 +25,7 @@
 - **색 조정**: `Tools/make_lut.py` 수정 → `python3 Tools/make_lut.py`
 - **배경 흐림**: 사진 한 장에서 거리를 추정해 초점 밖을 렌즈처럼 흐림. 초점은 눌러서 맞춘 곳, 없으면 얼굴(여럿이면 모두), 얼굴도 없으면 한가운데. 초점이 놓인 물체는 Vision의 피사체 분리로 따내 통째로 선명하게 둠. 거리는 `DepthAnythingV2SmallF16P8.mlpackage`(Depth Anything V2 Small, Apache 2.0, 약 25MB), 흐림은 `lens_blur.c`, 연결은 `LensBlur.swift`
 - **RAW**: 아이폰의 샤프닝을 피하려고 RAW로 찍어 직접 현상함. RAW는 카메라 줌과 함께 쓸 수 없어 35mm 화각은 받은 이미지를 잘라서 맞추고, 저장하는 사진은 약 600만 화소
-- **질감 비교(임시)**: 버전 버튼의 창에서 배경 흐림과 RAW를 따로 켜고 끔
+- **질감 비교(임시)**: 버전 버튼의 창에서 배경 흐림과 RAW를 따로 켜고 끔. 버전 버튼 아래의 슬라이더로 입자의 세기를 0.10~0.28에서 고름(기본 0.28)
 - **비네팅·필름 프린트·그레인 강도**: `film_engine.c`의 `VERSIONS`. 앱은 마지막 줄을 사용
 - **블룸·할레이션 강도**: `film_engine.c`의 `final_rows`
 - **셔터음**: 내지 않음. `CaptureService.swift`
