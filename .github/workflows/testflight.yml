@@ -25,8 +25,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     env:
-      # 테스트하는 동안 시간을 줄이려고 T&O만 올린다. 모두 올리려면: BDNM-TNO BDNM-GNR BDNM-PNY
-      APPS: BDNM-TNO
+      # 시간을 줄이려면 올릴 앱만 남긴다.
+      APPS: BDNM-TNO BDNM-GNR BDNM-PNY
       KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
