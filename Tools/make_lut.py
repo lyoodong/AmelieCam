@@ -256,12 +256,12 @@ def film_look(look):
     return apply
 
 
-def lighter(look, contrast, black, white, amount=0.75):
-    """look의 대비는 그대로 두고 색만 amount만큼 남긴다."""
+def lighter(look, contrast, black, white, amount=0.75, saturation=0.6):
+    """look의 대비는 그대로 두고 색만 amount만큼 남긴다. saturation은 섞는 원본의 채도."""
     def apply(*rgb):
         plain = [mix(black, white, mix(x, x * x * (3 - 2 * x), contrast)) for x in rgb]
-        # 원본 색을 그대로 섞으면 하늘의 진한 파랑이 되살아나므로 채도를 낮춰 섞는다.
-        plain = [mix(luma(plain), x, 0.6) for x in plain]
+        # 룩의 색이 많이 남을 때는 원본 색을 그대로 섞으면 하늘의 진한 파랑이 되살아나므로 채도를 낮춰 섞는다.
+        plain = [mix(luma(plain), x, saturation) for x in plain]
         return tuple(mix(a, b, amount) for a, b in zip(plain, look(*rgb)))
     return apply
 
@@ -269,6 +269,11 @@ def lighter(look, contrast, black, white, amount=0.75):
 def lighter_look(name):
     look = LOOKS[name]
     return lighter(film_look(look), look["contrast"], look["black"], look["white"])
+
+
+def faint(look, contrast, black, white):
+    """look의 색을 30%만 입힌다. 거의 원본 색이라 채도를 낮추면 물 빠진 사진이 되므로 그대로 섞는다."""
+    return lighter(look, contrast, black, white, amount=0.30, saturation=1.0)
 
 
 def chungking4(r, g, b, base=lighter_look("ChungkingExpress2")):
@@ -289,6 +294,11 @@ FUNCTIONS = {"Amelie": amelie, "Amelie2": amelie2, "Amelie3": amelie3, "Amelie4"
              "Amelie6": lighter(amelie5, 0.55, 0.020, 0.975),
              "ChungkingExpress3": lighter_look("ChungkingExpress2"), "ChungkingExpress4": chungking4,
              "LaLaLand3": lighter_look("LaLaLand2")}
+# 색이 옅은 버전: 바로 앞 버전의 색을 30%만 입힌다. 대비, 블랙, 화이트는 앞 버전과 같다.
+FUNCTIONS.update({
+    "Amelie7": faint(FUNCTIONS["Amelie6"], 0.55, 0.020, 0.975),
+    "ChungkingExpress5": faint(FUNCTIONS["ChungkingExpress4"], 0.45, 0.026, 0.9725),
+    "LaLaLand4": faint(FUNCTIONS["LaLaLand3"], 0.36, 0.024, 0.985)})
 
 
 def write_cube(path, title, fn):
