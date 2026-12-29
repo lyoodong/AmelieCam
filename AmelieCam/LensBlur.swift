@@ -5,9 +5,10 @@ import Vision
 /// 사진 한 장에서 거리를 추정해 초점 밖을 렌즈처럼 흐린다. 한 큐에서만 쓴다.
 /// 거리는 Depth Anything V2 Small(Apache 2.0)이 추정하고, 흐림은 lens_blur.c가 계산한다.
 final class LensBlur {
-    private static let modelName = "DepthAnythingV2SmallF16P8"
-    /// 모델의 고정된 입력 크기. 세로 사진도 늘려서 넣는다. 여백을 두거나 눕히는 것보다 정확했다.
-    private static let inputWidth = 518, inputHeight = 392
+    private static let modelName = "DepthAnythingV2Small1036"
+    /// 모델의 고정된 입력 크기. 바꾸려면 Tools/make_depth_model.py로 다시 변환한다.
+    /// 세로 사진도 늘려서 넣는다. 여백을 두거나 눕히는 것보다 정확했다.
+    private static let inputWidth = 1036, inputHeight = 784
 
     private lazy var model: MLModel? = {
         guard let url = Bundle.main.url(forResource: Self.modelName, withExtension: "mlmodelc") else { return nil }
