@@ -8,7 +8,7 @@ struct AlbumView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 5), spacing: 2) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                     ForEach(model.photos) { photo in
                         NavigationLink(value: photo) {
                             Color.white.opacity(0.06)

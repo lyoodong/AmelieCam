@@ -104,13 +104,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
     /// 눌러서 초점을 맞춘 곳을, 바로 세우고 35mm 화각으로 자른 사진의 좌표로 바꾼다.
     private static func focus(of info: CaptureInfo) -> CGPoint? {
         guard let point = info.shot.focus else { return nil }
-        let turned: CGPoint
-        switch (Int(info.angle.rounded()) % 360 + 360) % 360 {
-        case 90: turned = CGPoint(x: 1 - point.y, y: point.x)
-        case 180: turned = CGPoint(x: 1 - point.x, y: 1 - point.y)
-        case 270: turned = CGPoint(x: point.y, y: 1 - point.x)
-        default: turned = point
-        }
+        let turned = info.angle == 180 ? CGPoint(x: 1 - point.x, y: 1 - point.y) : point
         return CGPoint(x: (turned.x - 0.5) / info.field + 0.5, y: (turned.y - 0.5) / info.field + 0.5)
     }
 

@@ -5,7 +5,7 @@ import CoreImage
 /// 찍는 순간의 설정과 카메라 상태.
 struct CaptureInfo {
     var shot = ShotSettings()
-    /// 카메라 화면을 바로 세우려고 시계 방향으로 돌린 각도.
+    /// 카메라 화면을 바로 세우려고 돌린 각도. 0 아니면 180.
     var angle: CGFloat = 0
     /// 카메라 화면의 폭에서 35mm 화각이 차지하는 비율.
     var field: CGFloat = 1
@@ -120,7 +120,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
             if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(0) {
-                connection.videoRotationAngle = 0 // 화면이 가로 고정이라 센서 방향 그대로 쓴다
+                connection.videoRotationAngle = 0 // 촬영 화면이 가로라서 센서 방향 그대로 쓴다
             }
         }
         input = newInput

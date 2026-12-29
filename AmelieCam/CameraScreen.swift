@@ -17,7 +17,9 @@ struct CameraScreen: View {
         GeometryReader { safe in
             // 안쪽은 화면 전체를 쓰고, 바깥쪽에서는 안전 영역의 크기만 읽는다.
             GeometryReader { screen in
-                let layout = CameraLayout(size: screen.size, leading: safe.safeAreaInsets.leading,
+                // 앱은 세로 고정이고 촬영 화면만 가로로 그린다. 가로로 들었을 때 다이내믹 아일랜드가 왼쪽이다.
+                let size = CGSize(width: screen.size.height, height: screen.size.width)
+                let layout = CameraLayout(size: size, leading: safe.safeAreaInsets.top,
                                           aspect: model.shot.ratio.aspect)
                 ZStack {
                     BackdropView(backdrop: model.backdrop, photo: layout.photo)
@@ -35,7 +37,12 @@ struct CameraScreen: View {
                     albumButton.position(layout.album)
                     versionButton.position(layout.version)
                     shutter.position(layout.shutter)
+                    panel
                 }
+                .frame(width: size.width, height: size.height)
+                .rotationEffect(.degrees(90))
+                .position(x: screen.size.width / 2, y: screen.size.height / 2)
+                .animation(.easeOut(duration: 0.2), value: showsVersions)
             }
             .ignoresSafeArea()
         }
@@ -50,12 +57,30 @@ struct CameraScreen: View {
         .fullScreenCover(isPresented: $showsAlbum, onDismiss: { Task { await model.activate() } }) {
             AlbumView(model: model)
         }
-        .alert("알림", isPresented: Binding(get: { model.message != nil },
-                                          set: { if !$0 { model.message = nil } })) {
-            Button("확인", role: .cancel) {}
-        } message: {
-            Text(model.message ?? "")
+    }
+
+    /// 버전을 고르는 창과 알림. 시스템 창은 세로로 떠서 가로 화면에서는 옆으로 눕기 때문에 직접 그린다.
+    @ViewBuilder
+    private var panel: some View {
+        if let message = model.message {
+            ChoicePanel(title: message, choices: [], closeTitle: "확인") { model.message = nil }
+        } else if showsVersions {
+            ChoicePanel(title: "필름 버전", choices: versionChoices, closeTitle: "취소") { showsVersions = false }
+                .transition(.opacity)
         }
+    }
+
+    private var versionChoices: [ChoicePanel.Choice] {
+        let versions = Film.luts.indices.map { version in
+            ChoicePanel.Choice(title: version == model.shot.version ? "V\(version + 1) (사용 중)" : "V\(version + 1)") {
+                model.select(version: version)
+            }
+        }
+        // 임시: 새 질감을 따로따로 비교해 보는 스위치
+        return versions + [
+            ChoicePanel.Choice(title: model.shot.blursBackground ? "배경 흐림 끄기" : "배경 흐림 켜기") { model.toggleBlur() },
+            ChoicePanel.Choice(title: model.shot.usesRAW ? "RAW 끄기" : "RAW 켜기") { model.toggleRAW() },
+        ]
     }
 
     /// 임시: 필름 버전을 고르는 버튼.
@@ -69,17 +94,6 @@ struct CameraScreen: View {
         }
         .disabled(model.status != .ready)
         .accessibilityLabel("필름 버전 \(model.shot.version + 1)")
-        .confirmationDialog("필름 버전", isPresented: $showsVersions, titleVisibility: .visible) {
-            ForEach(Film.luts.indices, id: \.self) { version in
-                Button(version == model.shot.version ? "V\(version + 1) (사용 중)" : "V\(version + 1)") {
-                    model.select(version: version)
-                }
-            }
-            // 임시: 새 질감을 따로따로 비교해 보는 스위치
-            Button(model.shot.blursBackground ? "배경 흐림 끄기" : "배경 흐림 켜기") { model.toggleBlur() }
-            Button(model.shot.usesRAW ? "RAW 끄기" : "RAW 켜기") { model.toggleRAW() }
-            Button("취소", role: .cancel) {}
-        }
     }
 
     private var ratioSwitch: some View {
@@ -176,7 +190,6 @@ struct CameraScreen: View {
                 .frame(width: 36, height: 36)
                 .clipShape(Circle())
             }
-            .modifier(Upright(angle: model.iconAngle))
         }
         .disabled(model.photos.isEmpty)
         .accessibilityLabel("찍은 사진 보기")
@@ -356,11 +369,59 @@ private struct ThirdsGrid: Shape {
     }
 }
 
-private struct Upright: ViewModifier {
-    let angle: Double
-    func body(content: Content) -> some View {
-        content
-            .rotationEffect(.degrees(angle))
-            .animation(.easeInOut(duration: 0.25), value: angle)
+/// 촬영 화면 위에 가로로 뜨는 창. 고르거나 바깥을 누르면 닫힌다.
+private struct ChoicePanel: View {
+    struct Choice: Identifiable {
+        let title: String
+        let action: () -> Void
+        var id: String { title }
+    }
+
+    let title: String
+    let choices: [Choice]
+    let closeTitle: String
+    let close: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.47)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: close)
+            VStack(spacing: 8) {
+                VStack(spacing: 0) {
+                    Text(title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .multilineTextAlignment(.center)
+                        .padding(12)
+                    LazyVGrid(columns: [GridItem(spacing: 0), GridItem(spacing: 0)], spacing: 0) {
+                        ForEach(choices) { choice in
+                            row(choice.title) {
+                                choice.action()
+                                close()
+                            }
+                        }
+                    }
+                }
+                .background(Self.fill, in: RoundedRectangle(cornerRadius: 14))
+                row(closeTitle, action: close)
+                    .fontWeight(.semibold)
+                    .background(Self.fill, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .frame(width: 360)
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private static let fill = Color(white: 0.17)
+
+    private func row(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+        }
     }
 }

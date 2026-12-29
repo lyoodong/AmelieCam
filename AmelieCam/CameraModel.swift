@@ -12,7 +12,6 @@ final class CameraModel: ObservableObject {
     @Published private var developing = 0
     var isDeveloping: Bool { developing > 0 }
     @Published private(set) var thumbnail: UIImage?
-    @Published private(set) var iconAngle: Double = 0
     @Published private(set) var shot: ShotSettings
     /// 이 앱으로 찍은 사진. 최신순.
     @Published private(set) var photos = PhotoStore.all()
@@ -35,6 +34,7 @@ final class CameraModel: ObservableObject {
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var subjectObserver: NSObjectProtocol?
+    /// 사진은 늘 가로로 저장하므로 0(다이내믹 아일랜드가 왼쪽) 아니면 180이다.
     private var captureAngle: CGFloat = 0
     private var isActive = false
 
@@ -184,9 +184,8 @@ final class CameraModel: ObservableObject {
     }
 
     private func rotationChanged(_ angle: CGFloat) {
-        captureAngle = angle
-        // 화면은 가로 고정이므로 아이콘만 중력 방향으로 돌린다. (270° → 90°)
-        iconAngle = Double(angle > 180 ? 360 - angle : -angle)
+        // 세로로 들고 찍어도 뷰파인더에 보이는 그대로 가로로 둔다. 반대로 뒤집어 든 가로만 바로 세운다.
+        captureAngle = angle == 180 ? 180 : 0
     }
 
     private func finish(_ outcome: Result<SavedPhoto, DevelopError>, thumbnail: UIImage?) {
