@@ -29,9 +29,6 @@ final class FilmGradeProcessor: @unchecked Sendable {
         .cacheIntermediates: false
     ])
 
-    /// 오래 걸리는 준비를 미리 해 둔다. 사진을 처리하는 큐에서 부른다.
-    func prepare() { lensBlur.prepare() }
-
     /// 필터 없이 카메라 화면 그대로, 저장 사진과 같은 구도로 잘라 보여 준다.
     func preview(_ image: CIImage, field: CGFloat, ratio: FrameRatio, samplesBackdrop: Bool) -> Preview? {
         let extent = image.extent, view = Self.center(of: extent, field: field)
@@ -57,9 +54,11 @@ final class FilmGradeProcessor: @unchecked Sendable {
         guard let input = isRAW ? Self.developRAW(photoData)
                 : CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         var source = pixels(from: input.cropped(to: Self.center(of: input.extent, field: info.field)), scale: 1)
+        var isBlurred = false
         if shot.blursBackground, let blurred = lensBlur.apply(to: source, focus: Self.focus(of: info), diopters: info.diopters,
                                                                turns: info.uprightTurns, colorSpace: colorSpace) {
             source = blurred
+            isBlurred = true
         }
         let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
         guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED,
@@ -76,9 +75,11 @@ final class FilmGradeProcessor: @unchecked Sendable {
         if var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
             if info.field < 1 { exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = 35 } // 잘라서 맞춘 화각
             // 임시: 찍은 사진을 보고 값을 정하려고 렌즈 위치와 그때의 설정을 남긴다.
+            // model은 거리 모델을 준비하는 데 걸린 시간(초)이고, 아직 끝나지 않았으면 -1이다.
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f blur %d raw %d soften %.1f grain %.2f", info.lensPosition,
-                shot.blursBackground ? 1 : 0, isRAW ? 1 : 0, Double(shot.softness) / 10, Double(shot.grain) / 100)
+                format: "lens %.3f blur %d raw %d soften %.1f grain %.2f model %.1f", info.lensPosition,
+                isBlurred ? 1 : 0, isRAW ? 1 : 0, Double(shot.softness) / 10, Double(shot.grain) / 100,
+                lensBlur.secondsToPrepare ?? -1)
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

@@ -90,7 +90,6 @@ final class CameraModel: ObservableObject {
                 DispatchQueue.main.async { self?.finish(outcome, thumbnail: thumbnail) }
             }
         }
-        photoQueue.async { processor.prepare() } // 첫 사진이 늦지 않게 거리 추정 모델을 미리 불러온다
         refreshThumbnail()
     }
 

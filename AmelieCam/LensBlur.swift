@@ -2,21 +2,48 @@ import CoreML
 import CoreVideo
 import Vision
 
-/// 사진 한 장에서 거리를 추정해 초점 밖을 렌즈처럼 흐린다. 한 큐에서만 쓴다.
+/// 사진 한 장에서 거리를 추정해 초점 밖을 렌즈처럼 흐린다. `apply`는 한 큐에서만 부른다.
 /// 거리는 Depth Anything V2 Small(Apache 2.0)이 추정하고, 흐림은 lens_blur.c가 계산한다.
-final class LensBlur {
+final class LensBlur: @unchecked Sendable {
     private static let modelName = "DepthAnythingV2Small1036"
     /// 모델의 고정된 입력 크기. 바꾸려면 Tools/make_depth_model.py로 다시 변환한다.
     /// 세로 사진도 늘려서 넣는다. 여백을 두거나 눕히는 것보다 정확했다.
     private static let inputWidth = 1036, inputHeight = 784
 
-    private lazy var model: MLModel? = {
-        guard let url = Bundle.main.url(forResource: Self.modelName, withExtension: "mlmodelc") else { return nil }
-        return try? MLModel(contentsOf: url)
-    }()
+    /// 모델 준비를 시작하고 이 시간(초)이 지나면 더 기다리지 않는다. 준비될 때까지 찍은 사진은 흐리지 않고 저장한다.
+    private static let patience = 10.0
 
-    /// 모델을 미리 불러온다.
-    func prepare() { _ = model }
+    private let preparing = DispatchGroup()
+    private let deadline: DispatchTime
+    /// 아래 둘은 준비가 끝난 뒤에만 읽는다.
+    private var model: MLModel?
+    private var preparationTime = 0.0
+
+    /// 첫 사진이 늦지 않게 모델을 바로 준비한다. 오래 걸리거나 끝나지 않아도 사진 저장을 막지 않게 따로 돌린다.
+    init() {
+        deadline = .now() + Self.patience
+        preparing.enter()
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let start = ProcessInfo.processInfo.systemUptime
+            model = Self.loadModel()
+            preparationTime = ProcessInfo.processInfo.systemUptime - start
+            preparing.leave()
+        }
+    }
+
+    /// 모델을 준비하는 데 걸린 시간(초). 아직 끝나지 않았으면 nil.
+    var secondsToPrepare: Double? { preparing.wait(timeout: .now()) == .success ? preparationTime : nil }
+
+    private static func loadModel() -> MLModel? {
+        guard let url = Bundle.main.url(forResource: modelName, withExtension: "mlmodelc") else { return nil }
+        let configuration = MLModelConfiguration()
+        // 뉴럴 엔진을 쓰면 앱을 새로 깐 뒤 모델을 기기에 맞게 바꾸다가 멈출 수 있다.
+        configuration.computeUnits = .cpuAndGPU
+        guard let model = try? MLModel(contentsOf: url, configuration: configuration) else { return nil }
+        // 처음 계산할 때 마저 하는 준비도 여기서 끝낸다.
+        if let blank = makeInput() { _ = predict(blank, with: model) }
+        return model
+    }
 
     /// `focus`는 눌러서 초점을 맞춘 곳(0~1, 좌상단 원점), `diopters`는 렌즈가 초점을 맞춘 거리(m)의 역수.
     /// 장면이 누워 있으면 거리를 틀리게 추정하므로 `turns`만큼 세워서 처리하고 다시 눕힌다. 거리를 추정하지 못하면 nil.
@@ -69,10 +96,8 @@ final class LensBlur {
     }
 
     private func estimateDepth(of source: Pixels) -> Depth? {
-        guard let model, let input = modelInput(from: source),
-              let features = try? MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input)]),
-              let output = try? model.prediction(from: features),
-              let map = output.featureValue(for: "depth")?.imageBufferValue,
+        guard preparing.wait(timeout: deadline) == .success, let model,
+              let input = modelInput(from: source), let map = Self.predict(input, with: model),
               CVPixelBufferGetPixelFormatType(map) == kCVPixelFormatType_OneComponent16Half else { return nil }
 
         CVPixelBufferLockBaseAddress(map, .readOnly)
@@ -89,11 +114,21 @@ final class LensBlur {
         return Depth(width: width, height: height, values: values)
     }
 
-    private func modelInput(from source: Pixels) -> CVPixelBuffer? {
+    private static func predict(_ input: CVPixelBuffer, with model: MLModel) -> CVPixelBuffer? {
+        guard let features = try? MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input)]),
+              let output = try? model.prediction(from: features) else { return nil }
+        return output.featureValue(for: "depth")?.imageBufferValue
+    }
+
+    private static func makeInput() -> CVPixelBuffer? {
         var created: CVPixelBuffer?
         let options = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
-        CVPixelBufferCreate(nil, Self.inputWidth, Self.inputHeight, kCVPixelFormatType_32BGRA, options, &created)
-        guard let buffer = created else { return nil }
+        CVPixelBufferCreate(nil, inputWidth, inputHeight, kCVPixelFormatType_32BGRA, options, &created)
+        return created
+    }
+
+    private func modelInput(from source: Pixels) -> CVPixelBuffer? {
+        guard let buffer = Self.makeInput() else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
