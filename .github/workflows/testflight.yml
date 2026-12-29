@@ -1,4 +1,4 @@
-# 앱에 들어가는 파일이 바뀌어 main에 푸시되면 앱 3개를 빌드해 TestFlight에 올린다.
+# 앱에 들어가는 파일이 바뀌어 main에 푸시되면 APPS에 적은 앱을 빌드해 TestFlight에 올린다.
 # 저장소 Secrets에 ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8이 없으면 빌드만 확인하고 끝낸다.
 name: TestFlight
 
@@ -25,7 +25,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     env:
-      APPS: BDNM-TNO BDNM-GNR BDNM-PNY
+      # 테스트하는 동안 시간을 줄이려고 T&O만 올린다. 모두 올리려면: BDNM-TNO BDNM-GNR BDNM-PNY
+      APPS: BDNM-TNO
       KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
@@ -48,7 +49,7 @@ jobs:
             cat "$RUNNER_TEMP/$app.log"
             echo "::endgroup::"
           done
-          echo "빌드 $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT: 앱 3개 아카이브 성공" >> "$GITHUB_STEP_SUMMARY"
+          echo "빌드 $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT: $APPS 아카이브 성공" >> "$GITHUB_STEP_SUMMARY"
 
       - name: TestFlight에 올리기
         if: env.KEY_ID != ''
