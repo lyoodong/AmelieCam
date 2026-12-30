@@ -1,6 +1,6 @@
 import CoreImage
 
-/// 톤을 입히기 전, 빛의 양 그대로 펼친 사진. 맥에서 밝기를 재는 Tools/check/raw_scale.swift도 함께 쓴다.
+/// 톤을 입히기 전, 빛의 양 그대로 펼친 사진.
 struct LinearPhoto {
     /// GR의 RAW에 적힌 기준 노출(EV). 밝기 곡선은 이만큼 어둡게 찍힌 센서 값에서 쟀다.
     private static let referenceExposure: Float = -0.506

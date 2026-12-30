@@ -35,8 +35,6 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private var pending = CaptureInfo()
     /// 세션을 시작하기 전에 한 번만 정한다.
     private var equivalent: CGFloat = 24
-    /// 노출 보정(EV). 하이라이트를 지키려고 여기에 -0.3EV를 더한다.
-    private var exposure: Float = 0
     /// 이번 촬영의 결과를 넘겼으면 true.
     private var isDelivered = false
 
@@ -114,13 +112,6 @@ final class CaptureService: NSObject, @unchecked Sendable {
         }
     }
 
-    func setExposure(_ value: Float) {
-        sessionQueue.async { [self] in
-            exposure = value
-            if let device = input?.device { applyExposure(to: device) }
-        }
-    }
-
     // MARK: - 구성
 
     private func configure() throws {
@@ -155,17 +146,14 @@ final class CaptureService: NSObject, @unchecked Sendable {
         applyDefaults(to: device)
     }
 
-    private func applyExposure(to device: AVCaptureDevice) {
-        guard (try? device.lockForConfiguration()) != nil else { return }
-        defer { device.unlockForConfiguration() }
-        let bias = min(max(exposure - 0.3, device.minExposureTargetBias), device.maxExposureTargetBias)
-        device.setExposureTargetBias(bias, completionHandler: nil)
-    }
-
-    /// 노출 보정과 카메라의 환산 화각.
+    /// 하이라이트 보호용 -0.3EV와 카메라의 환산 화각.
     /// 카메라 줌을 쓰면 RAW를 찍을 때 앱이 종료되므로, 화각은 받은 이미지를 잘라서 맞춘다.
     private func applyDefaults(to device: AVCaptureDevice) {
-        applyExposure(to: device)
+        if (try? device.lockForConfiguration()) != nil {
+            let bias = min(max(-0.3, device.minExposureTargetBias), device.maxExposureTargetBias)
+            device.setExposureTargetBias(bias, completionHandler: nil)
+            device.unlockForConfiguration()
+        }
         // 긴 변의 화각을 필름 긴 변 36mm(절반 18mm)에 견준다.
         let halfFOV = CGFloat(device.activeFormat.videoFieldOfView) * .pi / 360
         guard halfFOV > 0 else { return }

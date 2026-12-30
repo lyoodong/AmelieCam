@@ -13,6 +13,8 @@ final class PhotoDeveloper: @unchecked Sendable {
     }
 
     private static let previewLongEdge: CGFloat = 1440
+    /// 배경 흐림의 세기. 1은 35mm f/1.0 렌즈이고, 실제 GR IIIx(f/2.8)는 0.3 정도다.
+    private static let blurStrength: Float = 1
 
     private let lensBlur = LensBlur()
     private let context = CIContext(options: [
@@ -35,7 +37,7 @@ final class PhotoDeveloper: @unchecked Sendable {
                        backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
     }
 
-    /// 화각대로 자르고, 초점 밖을 흐리고, 리코의 색과 HDF를 입힌 뒤 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
+    /// 화각대로 자르고, 초점 밖을 흐리고, 리코의 색과 HDF, 입자를 입힌 뒤 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
     func encodePhoto(_ photoData: Data, isRAW: Bool, metadata: [String: Any], info: CaptureInfo) -> Data? {
         DevelopStep.enter(.raw)
         let shot = info.shot
@@ -49,14 +51,15 @@ final class PhotoDeveloper: @unchecked Sendable {
         let levels = source.levels
 
         var isBlurred = false
-        if shot.blur > 0, let blurred = lensBlur.apply(
+        if let blurred = lensBlur.apply(
             to: source, gain: input.gain, focus: Self.focus(of: info, area: Self.share(of: area, in: extent)),
-            diopters: info.diopters, focal: shot.focal, strength: Float(shot.blur) / 10) {
+            diopters: info.diopters, focal: shot.focal, strength: Self.blurStrength) {
             source = blurred
             isBlurred = true
         }
         DevelopStep.enter(.look)
-        guard let developed = GREngine.develop(source, gain: input.gain, hdf: shot.usesHDF ? 1 : 0)?.makeImage() else { return nil }
+        guard let developed = GREngine.develop(source, gain: input.gain, hdf: shot.usesHDF ? 1 : 0,
+                                                grain: Float(shot.grain) / 10)?.makeImage() else { return nil }
 
         DevelopStep.enter(.encode)
         var properties = metadata
@@ -74,8 +77,8 @@ final class PhotoDeveloper: @unchecked Sendable {
             let model = lensBlur.status
             let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f raw %d hdf %d blur %d ev %.1f base %.2f gain %.2f mid %.3f high %.3f model %.1f cpu %d ",
-                info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? shot.blur * 10 : 0, Double(shot.exposure) / 3,
+                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f mid %.3f high %.3f model %.1f cpu %d ",
+                info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int(Self.blurStrength * 100) : 0, Double(shot.grain) / 10,
                 input.baseline, input.gain, levels.middle, levels.high, seconds, usesCPU ? 1 : 0) + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
         }

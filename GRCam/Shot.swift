@@ -5,12 +5,9 @@ struct ShotSettings {
     var focal = FocalLength.mm40
     /// 하이라이트 확산 필터. 밝은 빛이 둘레로 번지고 대비가 조금 부드러워진다.
     var usesHDF = true
-    /// 노출 보정. GR처럼 1/3 단계이고 정수 3이 +1EV다.
-    var exposure = 0
-    static let exposureRange = -6...6
-    /// 배경 흐림의 세기. 10% 단위다. 100%는 35mm f/1.0 렌즈이고, 실제 GR IIIx(f/2.8)는 30% 정도다.
-    var blur = 10
-    static let blurRange = 0...10
+    /// 입자의 세기. 10% 단위이고 0이면 끈다.
+    var grain = 3
+    static let grainRange = 0...10
     /// 눌러서 초점을 맞춘 곳. 카메라 화면 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
     var focus: CGPoint?
 }

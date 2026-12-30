@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// 가로 촬영 화면의 배치. 좌표는 가로로 든 화면 전체의 좌상단 기준이다.
 /// 앱은 세로 고정이고, CameraScreen이 이 화면을 통째로 돌려서 그린다.
-/// 왼쪽에 뷰파인더, 오른쪽에 화각 스위치, 작은 버튼 세 개, 슬라이더 두 개, 셔터가 있다.
+/// 왼쪽에 뷰파인더, 오른쪽에 화각 스위치, 작은 버튼 세 개, 입자 슬라이더, 셔터가 있다.
 struct CameraLayout {
     /// 화면 높이에서 위아래 여백 하나가 차지하는 비율. 393pt 화면에서 32pt다.
     private static let margin: CGFloat = 32 / 393
@@ -22,8 +22,8 @@ struct CameraLayout {
     let grid: CGPoint
     let album: CGPoint
     let hdf: CGPoint
-    /// 노출과 흐림 슬라이더. 버튼 줄과 셔터 사이의 한가운데다.
-    let sliders: CGPoint
+    /// 입자 슬라이더. 버튼 줄과 셔터 사이의 한가운데다.
+    let grain: CGPoint
     let shutter: CGPoint
 
     /// `leading`은 다이내믹 아일랜드를 피하는 왼쪽 안전 영역, `aspect`는 사진의 가로÷세로.
@@ -46,6 +46,6 @@ struct CameraLayout {
         album = CGPoint(x: center, y: keys)
         hdf = CGPoint(x: panel + Self.panelWidth - half, y: keys)
         shutter = CGPoint(x: center, y: size.height - top - Self.shutterSize / 2)
-        sliders = CGPoint(x: center, y: (keys + half + shutter.y - Self.shutterSize / 2) / 2)
+        grain = CGPoint(x: center, y: (keys + half + shutter.y - Self.shutterSize / 2) / 2)
     }
 }

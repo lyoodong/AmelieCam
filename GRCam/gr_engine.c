@@ -10,7 +10,7 @@
 #pragma STDC FP_CONTRACT OFF
 
 // 0 줄이기, 1~2 조금 넓은 번짐, 3~4 넓은 번짐, 5 사진 전체로 번지는 빛, 6 현상
-enum { PASS_COUNT = 7, WORK_SIZE = 1024, VEIL_SCALE = 8 };
+enum { PASS_COUNT = 7, WORK_SIZE = 1024, VEIL_SCALE = 8, GRAIN_TILE = 1024 };
 
 // HDF: 렌즈로 들어온 빛의 일부가 얼마나 멀리 번지는지. 반지름(시그마)은 긴 변에 대한 비율이다.
 // GR IIIx HDF로 같은 장면을 켜고 끄고 찍은 두 쌍에서, 무늬의 굵기마다 대비가 줄어든 비율과 그늘이 밝아진 정도를 재어 맞췄다.
@@ -23,6 +23,9 @@ static const float CLIPPED_EXTRA = 1.5f;
 static const float SHARPEN = 0.6f, SHARPEN_SIZE = 0.8f;
 static const float SHARPEN_CORE = 0.006f; // 이보다 작은 차이는 노이즈로 보고 키우지 않는다
 
+// 입자: 색 없이 밝기만 흔든다. 크기(시그마)도 긴 변에 대한 비율이라 어느 화각에서나 같은 굵기로 보인다.
+static const float GRAIN_SIZE = 0.0003f, GRAIN_STRENGTH = 0.031f;
+
 struct gr_job {
     const uint16_t *src;
     uint8_t *dst;
@@ -34,6 +37,7 @@ struct gr_job {
     float *kernels[5]; // 번짐 네 가지와 선명도 보정
     int32_t radii[5];
     float *decoded; // 16비트 실수 → float
+    float *grain;   // 이어 붙일 수 있는 입자 무늬. GRAIN_TILE×GRAIN_TILE, 표준편차 1
 };
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -66,6 +70,47 @@ static float *make_kernel(double sigma, int32_t *radius) {
     for (int32_t i = -r; i <= r; i++) sum += exponential(-(double)(i * i) / (2 * sigma * sigma));
     for (int32_t i = -r; i <= r; i++) k[i + r] = (float)(exponential(-(double)(i * i) / (2 * sigma * sigma)) / sum);
     return k;
+}
+
+// 난수를 둥글게 흐려 격자 자국이 없는 입자 무늬를 만든다. 가장자리가 반대쪽과 이어진다.
+static float *make_grain(double sigma) {
+    const int32_t n = GRAIN_TILE, mask = n - 1;
+    int32_t r;
+    float *k = make_kernel(sigma, &r), *tile = malloc((size_t)n * n * sizeof(float)), *temp = malloc((size_t)n * n * sizeof(float));
+    if (!k || !tile || !temp) {
+        free(k);
+        free(tile);
+        free(temp);
+        return NULL;
+    }
+    uint32_t state = 0x9E3779B9u;
+    for (int32_t i = 0; i < n * n; i++) { // 고른 난수 넷을 더하면 정규분포에 가깝다
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        tile[i] = (float)((state & 255) + (state >> 8 & 255) + (state >> 16 & 255) + (state >> 24)) - 510;
+    }
+    for (int32_t y = 0; y < n; y++)
+        for (int32_t x = 0; x < n; x++) {
+            float sum = 0;
+            for (int32_t i = -r; i <= r; i++) sum += k[i + r] * tile[y * n + ((x + i) & mask)];
+            temp[y * n + x] = sum;
+        }
+    memset(tile, 0, (size_t)n * n * sizeof(float));
+    for (int32_t y = 0; y < n; y++)
+        for (int32_t i = -r; i <= r; i++) {
+            const float *restrict from = temp + (size_t)((y + i) & mask) * n;
+            float *restrict to = tile + (size_t)y * n;
+            const float weight = k[i + r];
+            for (int32_t x = 0; x < n; x++) to[x] += weight * from[x];
+        }
+    double power = 0;
+    for (int32_t i = 0; i < n * n; i++) power += (double)tile[i] * tile[i];
+    const float scale = 1 / __builtin_sqrtf((float)(power / (n * n)));
+    for (int32_t i = 0; i < n * n; i++) tile[i] *= scale;
+    free(k);
+    free(temp);
+    return tile;
 }
 
 static float *scratch(size_t count) {
@@ -101,7 +146,8 @@ void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int3
 
 gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_settings settings, uint8_t *dst) {
     if (!src || !dst || width < 1 || height < 1 || width > 16384 || height > 16384 ||
-        !(settings.gain > 0 && settings.gain < 1000) || !(settings.hdf >= 0 && settings.hdf <= 2)) return NULL;
+        !(settings.gain > 0 && settings.gain < 1000) || !(settings.hdf >= 0 && settings.hdf <= 2) ||
+        !(settings.grain >= 0 && settings.grain <= 4)) return NULL;
     gr_job *j = calloc(1, sizeof *j);
     if (!j) return NULL;
     const int32_t longer = width > height ? width : height;
@@ -129,6 +175,11 @@ gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_setting
         j->veil = malloc((size_t)j->vw * (size_t)j->vh * 2 * 3 * sizeof(float));
         ready = ready && j->planes && j->veil;
     }
+    if (settings.grain > 0) {
+        const double sigma = (double)GRAIN_SIZE * longer;
+        j->grain = make_grain(sigma > 0.3 ? sigma : 0.3);
+        ready = ready && j->grain;
+    }
     if (!ready) {
         gr_destroy(j);
         return NULL;
@@ -145,6 +196,7 @@ void gr_destroy(gr_job *job) {
     free(job->planes);
     free(job->veil);
     free(job->decoded);
+    free(job->grain);
     for (int i = 0; i < 5; i++) free(job->kernels[i]);
     free(job);
 }
@@ -260,6 +312,10 @@ static void mix_rows(const float *in, int32_t w, position y, float *out) {
 
 static inline float luma(const float *p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; }
 
+static const float *grain_row(const gr_job *j, int32_t y) {
+    return j->grain ? j->grain + (size_t)(y & (GRAIN_TILE - 1)) * GRAIN_TILE : NULL;
+}
+
 static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
     const int32_t w = j->width, sr = j->radii[4], tr = j->settings.hdf > 0 ? j->radii[0] : 0;
     const float hdf = j->settings.hdf, gain = j->settings.gain;
@@ -331,19 +387,25 @@ static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
         }
         for (int32_t x = -sr; x < w + sr; x++) around[x + sr] = smoothed[clampi(x, 0, w - 1)];
         uint8_t *out = j->dst + (size_t)y * w * 4;
+        const float *grain = grain_row(j, y);
         uint32_t noise = (uint32_t)y * 2654435761u ^ 0x9E3779B9u;
         for (int32_t x = 0; x < w; x++, out += 4) {
             float mean = 0;
             for (int32_t i = 0; i <= 2 * sr; i++) mean += j->kernels[4][i] * around[x + i];
             float detail = own[x] - mean;
             detail = detail > SHARPEN_CORE ? detail - SHARPEN_CORE : detail < -SHARPEN_CORE ? detail + SHARPEN_CORE : 0;
+            float change = j->settings.sharpen * detail;
+            if (grain) { // 중간 밝기에서 가장 잘 보이고 검정과 흰색에서는 옅다
+                const float v = clamp01(own[x]);
+                change += grain[x & (GRAIN_TILE - 1)] * j->settings.grain * GRAIN_STRENGTH * (0.25f + 3 * v * (1 - v));
+            }
             // 하늘처럼 고른 곳에 띠가 보이지 않게 반올림을 흩뜨린다.
             noise ^= noise << 13;
             noise ^= noise >> 17;
             noise ^= noise << 5;
             const float round = (float)(noise >> 8) * (1.0f / 16777216);
             for (int c = 0; c < 3; c++) {
-                const float v = clamp01(from[x * 3 + c] + j->settings.sharpen * detail) * 255;
+                const float v = clamp01(from[x * 3 + c] + change) * 255;
                 out[c] = v >= 254.5f ? 255 : (uint8_t)(v + round);
             }
             out[3] = 255;

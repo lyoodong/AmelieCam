@@ -32,7 +32,7 @@ struct CameraScreen: View {
                     gridToggle.position(layout.grid)
                     albumButton.position(layout.album)
                     hdfButton.position(layout.hdf)
-                    sliders.position(layout.sliders)
+                    grainSlider.position(layout.grain)
                     shutter.position(layout.shutter)
                     if let message = model.message {
                         MessagePanel(message: message) { model.message = nil }
@@ -73,34 +73,25 @@ struct CameraScreen: View {
         .accessibilityValue(model.shot.usesHDF ? "켬" : "끔")
     }
 
-    private var sliders: some View {
-        VStack(spacing: 4) {
-            slider("노출", text: String(format: "%+.1f", Double(model.shot.exposure) / 3), value: model.shot.exposure,
-                   range: ShotSettings.exposureRange) { model.select(exposure: $0) }
-            slider("흐림", text: "\(model.shot.blur * 10)%", value: model.shot.blur,
-                   range: ShotSettings.blurRange) { model.select(blur: $0) }
-        }
-        .frame(width: CameraLayout.panelWidth)
-        .disabled(model.status != .ready)
-    }
-
-    private func slider(_ name: String, text: String, value: Int, range: ClosedRange<Int>,
-                        select: @escaping (Int) -> Void) -> some View {
-        VStack(spacing: 4) {
+    private var grainSlider: some View {
+        let grain = model.shot.grain, range = ShotSettings.grainRange
+        return VStack(spacing: 4) {
             HStack {
-                Text(name)
+                Text("입자")
                 Spacer()
-                Text(text)
+                Text("\(grain * 10)%")
             }
             .font(.system(size: 11, weight: .medium, design: .monospaced))
             .foregroundStyle(.white.opacity(0.85))
             .accessibilityHidden(true)
-            Slider(value: Binding(get: { Double(value) }, set: { select(Int($0.rounded())) }),
+            Slider(value: Binding(get: { Double(grain) }, set: { model.select(grain: Int($0.rounded())) }),
                    in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
                 .tint(.white)
-                .accessibilityLabel(name)
-                .accessibilityValue(text)
+                .accessibilityLabel("입자")
+                .accessibilityValue("\(grain * 10)%")
         }
+        .frame(width: CameraLayout.panelWidth)
+        .disabled(model.status != .ready)
     }
 
     private var focalSwitch: some View {

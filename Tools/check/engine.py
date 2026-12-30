@@ -5,7 +5,8 @@
 1. 메모리·정의되지 않은 동작 검사를 켜고 여러 크기에서 실행, 나눠 돌려도 결과가 같은지
 2. 색: 회색이 회색으로 남고 밝기가 측정한 GR 곡선과 같은지, 어둡게 현상해도 하얀 곳이 하얀지
 3. HDF: 무늬의 굵기마다 대비가 줄어드는 비율이 실제 GR IIIx HDF와 같은지, 전체 밝기는 그대로인지
-4. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
+4. 입자: 끄면 그대로이고, 켜면 색과 전체 밝기는 그대로 둔 채 밝기만 흔들리는지
+5. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
 """
 import math
 import os
@@ -44,8 +45,8 @@ with tempfile.TemporaryDirectory() as name:
     subprocess.run([*strict, here / "render.c", app / "gr_engine.c", "-o", folder / "render", "-lm"], check=True)
     subprocess.run([*strict, here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)
 
-    def render(width, height, gain=1.0, hdf=0.0, sharpen=0.0, **extra):
-        run = subprocess.run([folder / "render", source, str(width), str(height), output, str(gain), str(hdf), str(sharpen)],
+    def render(width, height, gain=1.0, hdf=0.0, sharpen=0.0, grain=0.0, **extra):
+        run = subprocess.run([folder / "render", source, str(width), str(height), output, str(gain), str(hdf), str(sharpen), str(grain)],
                              capture_output=True, text=True, env={**os.environ, **extra})
         if run.returncode:
             report(False, f"현상 {width}x{height} HDF {hdf}: {run.stderr[:600]}")
@@ -59,8 +60,8 @@ with tempfile.TemporaryDirectory() as name:
             *((3.0,) * 3 if (x // 40 + y // 40) % 9 == 4 else
               (x / width + noise.uniform(-.02, .02), y / height + noise.uniform(-.02, .02), (x + y) / (width + height) - .1)), 1.0)]))
         for hdf in (0, 1):
-            whole = render(width, height, 1.4, hdf, -1, BAND="100000")
-            report(whole == render(width, height, 1.4, hdf, -1, BAND="7"), f"{width}x{height} HDF {hdf}: 나눠 돌려도 같은 결과")
+            whole = render(width, height, 1.4, hdf, -1, hdf, BAND="100000")
+            report(whole == render(width, height, 1.4, hdf, -1, hdf, BAND="7"), f"{width}x{height} HDF와 입자 {hdf}: 나눠 돌려도 같은 결과")
     source.write_bytes(struct.pack("<4H", 0x7E00, 0x7C00, 0xFC00, 0x3C00) * 64 * 64)
     render(64, 64, 1, 1, -1)
     report(True, "숫자가 아닌 값과 무한대가 들어와도 멈추지 않음")
@@ -101,7 +102,26 @@ with tempfile.TemporaryDirectory() as name:
     glow = [render(600, 400, 1, hdf)[(200 * 600 + 312) * 4 + 1] for hdf in (0, 1)]
     report(glow[1] > glow[0] + 10, f"HDF: 밝은 등 둘레가 밝아짐 {glow[0]} → {glow[1]}")
 
-    # 4. 배경 흐림
+    # 4. 고른 회색에 입자를 입혀 흔들림을 잰다. 화각이 달라 크기가 달라도 세기와 굵기가 같아야 한다.
+    def spread(values):
+        mean = sum(values) / len(values)
+        return mean, math.sqrt(sum((v - mean) ** 2 for v in values) / len(values))
+
+    shakes = {}
+    for width, grain in ((2419, 0), (2419, 0.3), (2419, 1), (3456, 1)):
+        source.write_bytes(gray_row([0.18] * width) * 96)
+        data = render(width, 96, grain=grain)
+        values = data[1::4]
+        mean, shake = spread(values)
+        step = round(width / 1200)  # 긴 변의 1/1200만큼 떨어진 두 점이 얼마나 닮았는지로 굵기를 잰다
+        alike = sum((a - mean) * (b - mean) for a, b in zip(values[:width * 90], values[step:])) / (width * 90) / max(shake, 1e-9) ** 2
+        shakes[width, grain] = (mean, shake, alike, data[0::4] == values == data[2::4])
+    flat, weak, full, wide = shakes.values()
+    report(flat[1] < 0.6 and 1.8 < weak[1] < 2.8 and 6.5 < full[1] < 8.5, f"입자: 흔들림 0% {flat[1]:.1f}, 30% {weak[1]:.1f}, 100% {full[1]:.1f} (0~255)")
+    report(all(abs(s[0] - flat[0]) < 0.3 and s[3] for s in shakes.values()), "입자: 회색은 회색으로, 전체 밝기는 그대로")
+    report(abs(full[1] - wide[1]) < 0.5 and abs(full[2] - wide[2]) < 0.15, f"입자: 40mm와 28mm의 굵기가 같음(닮음 {full[2]:.2f}, {wide[2]:.2f})")
+
+    # 5. 배경 흐림
     def blur(width, height, depth, size, *focus, **extra):
         out = folder / "blur.half"
         run = subprocess.run([folder / "blur", source, str(width), str(height), depth, *map(str, size), out, *map(str, focus)],

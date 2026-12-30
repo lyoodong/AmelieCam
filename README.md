@@ -8,9 +8,9 @@
 ## 사진이 만들어지는 순서
 
 1. **RAW 풀기** `LinearPhoto.swift`: 아이폰의 톤 보정, 윤곽 강조, 어두운 곳 밝히기를 모두 끄고 빛의 양 그대로 편다. RAW에 적힌 기준 노출로 GR과 밝기를 맞춘다.
-2. **배경 흐림** `LensBlur.swift`, `lens_blur.c`: Depth Anything V2로 거리를 추정해 초점 밖을 흐린다. 100%는 35mm f/1.0이고, 실제 GR IIIx(f/2.8)는 30%쯤이다.
+2. **배경 흐림** `LensBlur.swift`, `lens_blur.c`: Depth Anything V2로 거리를 추정해 초점 밖을 흐린다. 세기는 35mm f/1.0과 같게 고정했다(`PhotoDeveloper.swift`의 `blurStrength` 1). 실제 GR IIIx(f/2.8)는 0.3쯤이다.
 3. **HDF** `gr_engine.c`: 색을 입히기 전, 빛의 단계에서 일부를 둘레로 번지게 한다.
-4. **색과 선명도** `gr_engine.c`, `gr_curve.h`: GR의 밝기 곡선을 채널마다 똑같이 입히고 가는 디테일을 살린다.
+4. **색, 선명도, 입자** `gr_engine.c`, `gr_curve.h`: GR의 밝기 곡선을 채널마다 똑같이 입히고 가는 디테일을 살린 뒤, 색 없이 밝기만 흔드는 입자를 더한다.
 5. 든 방향대로 세워 sRGB HEIC로 저장한다.
 
 ## 값의 근거
@@ -23,7 +23,7 @@
 
 ## 화면
 
-세로 고정이고 촬영 화면만 가로다. 화각 스위치, 격자, 찍은 사진, HDF 버튼, 노출(1/3 단계, ±2)과 흐림(10% 단위) 슬라이더, 셔터가 있다. 프리뷰에는 색과 HDF를 입히지 않는다.
+세로 고정이고 촬영 화면만 가로다. 화각 스위치, 격자, 찍은 사진, HDF 버튼, 입자 슬라이더(0~100%, 처음에는 30%), 셔터가 있다. 프리뷰에는 색과 HDF, 입자를 입히지 않는다.
 
 ## 검사
 
@@ -31,8 +31,6 @@
 |---|---|
 | Swift, Xcode 프로젝트 | `cd Tools/check && npm install --no-package-lock` 후 `node --liftoff-only Tools/check/check.js` |
 | C 엔진 | `python3 Tools/check/engine.py` (gcc 필요, 20초) |
-
-`Tools/check/raw_scale`은 맥에서 애플이 RAW를 푸는 밝기를 잰다. 자동 빌드에서 돌고 결과는 실행 요약에 남는다.
 
 ## 라이선스
 

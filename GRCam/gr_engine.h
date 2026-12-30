@@ -11,6 +11,7 @@ typedef struct {
     float gain;    // 빛의 양에 곱하는 값. 곱한 뒤 1이면 흰색이다.
     float hdf;     // 하이라이트 확산 필터의 세기. 0이면 끄고 1이면 실제 GR의 HDF와 같다.
     float sharpen; // 가는 디테일을 살리는 정도. 음수면 GR의 기본값을 쓴다.
+    float grain;   // 입자의 세기. 0이면 끄고 1이면 중간 밝기에서 화면 값이 3%쯤 흔들린다.
 } gr_settings;
 
 // src: 선형 sRGB의 RGBA 16비트 실수, dst: 같은 크기의 RGBA8 sRGB. 줄 사이 여백 없음.

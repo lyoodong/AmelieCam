@@ -32,17 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 임시: 애플이 RAW를 푸는 밝기가 PC에서 계산한 것과 같은지 본다. PC에서 현상한 평균은 80 81 75다. 결과는 실행 요약에 남고, 실패해도 빌드는 계속한다.
-      - name: RAW 밝기 확인
-        continue-on-error: true
-        timeout-minutes: 4
-        run: |
-          curl -sSfL --max-time 120 -o "$RUNNER_TEMP/xs.dng" 'https://raw.pixls.us/data/Apple/iPhone%20XS/IMG_1105.dng'
-          clang -O2 -c GRCam/gr_engine.c -o "$RUNNER_TEMP/gr_engine.o"
-          swiftc -O Tools/check/raw_scale/main.swift GRCam/LinearPhoto.swift GRCam/Pixels.swift \
-            -import-objc-header GRCam/Bridging-Header.h "$RUNNER_TEMP/gr_engine.o" -o "$RUNNER_TEMP/raw_scale"
-          "$RUNNER_TEMP/raw_scale" "$RUNNER_TEMP/xs.dng" 0.0471 0.370
-
       # 여기서 서명하면 실행할 때마다 개발 인증서가 새로 생기므로, 서명은 올릴 때만 한다.
       - name: 아카이브
         run: |

@@ -23,7 +23,7 @@ final class CameraModel: ObservableObject {
 
     private static let focalKey = "focalLength"
     private static let hdfKey = "usesHDF"
-    private static let blurKey = "blur"
+    private static let grainKey = "grain"
     private static let preparedKey = "preparedFor"
     private nonisolated static let thumbnailEdge = 320
 
@@ -51,8 +51,8 @@ final class CameraModel: ObservableObject {
         var shot = ShotSettings()
         if let saved = FocalLength(rawValue: UserDefaults.standard.integer(forKey: Self.focalKey)) { shot.focal = saved }
         shot.usesHDF = UserDefaults.standard.object(forKey: Self.hdfKey) as? Bool ?? true
-        if let saved = UserDefaults.standard.object(forKey: Self.blurKey) as? Int, ShotSettings.blurRange.contains(saved) {
-            shot.blur = saved
+        if let saved = UserDefaults.standard.object(forKey: Self.grainKey) as? Int, ShotSettings.grainRange.contains(saved) {
+            shot.grain = saved
         }
         self.shot = shot
         // 아이폰은 앱 빌드나 iOS가 바뀌면 모델을 다시 준비한다. 그때만 스플래시를 띄운다.
@@ -149,17 +149,10 @@ final class CameraModel: ObservableObject {
         UserDefaults.standard.set(shot.usesHDF, forKey: Self.hdfKey)
     }
 
-    func select(blur: Int) {
-        guard blur != shot.blur else { return }
-        shot.blur = blur
-        UserDefaults.standard.set(blur, forKey: Self.blurKey)
-    }
-
-    /// 카메라의 노출을 바꾸므로 프리뷰에도 바로 보인다. 앱을 다시 켜면 0으로 돌아간다.
-    func select(exposure: Int) {
-        guard exposure != shot.exposure else { return }
-        shot.exposure = exposure
-        service.setExposure(Float(exposure) / 3)
+    func select(grain: Int) {
+        guard grain != shot.grain else { return }
+        shot.grain = grain
+        UserDefaults.standard.set(grain, forKey: Self.grainKey)
     }
 
     /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.
