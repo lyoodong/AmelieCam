@@ -13,6 +13,8 @@ final class CameraModel: ObservableObject {
     /// 찍었지만 아직 처리가 끝나지 않은 사진 수.
     @Published private var developing = 0
     var isDeveloping: Bool { developing > 0 }
+    /// 지금까지 처리를 마친 사진 수. 실패한 것도 센다.
+    private var finished = 0
     @Published private(set) var thumbnail: UIImage?
     @Published private(set) var shot: ShotSettings
     /// 이 앱으로 찍은 사진. 최신순.
@@ -129,8 +131,20 @@ final class CameraModel: ObservableObject {
     func shoot() {
         guard status == .ready, !isBusy else { return }
         isBusy = true
+        if developing == 0 { DevelopStep.enter("촬영") }
         developing += 1
         service.capture(shot, rotationAngle: captureAngle, uprightTurns: uprightTurns)
+        reportIfStuck()
+    }
+
+    /// 임시: 30초 동안 한 장도 끝나지 않으면 멈춘 단계를 알린다.
+    private func reportIfStuck() {
+        let before = finished
+        Task {
+            try? await Task.sleep(for: .seconds(30))
+            guard developing > 0, finished == before else { return }
+            message = "사진 처리가 30초 넘게 끝나지 않았습니다.\n멈춘 단계: \(DevelopStep.name)"
+        }
     }
 
     func select(_ ratio: FrameRatio) {
@@ -222,6 +236,7 @@ final class CameraModel: ObservableObject {
 
     private func finish(_ outcome: Result<SavedPhoto, DevelopError>, thumbnail: UIImage?) {
         developing -= 1
+        finished += 1
         switch outcome {
         case .success(let photo):
             photos.insert(photo, at: 0)
@@ -259,12 +274,14 @@ final class CameraModel: ObservableObject {
             return .failure(.process)
         }
 
+        DevelopStep.enter("사진 저장 권한 확인")
         let authorized = DispatchSemaphore(value: 0)
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { _ in authorized.signal() }
         authorized.wait()
         let authorization = PHPhotoLibrary.authorizationStatus(for: .addOnly)
         guard authorization == .authorized || authorization == .limited else { return .failure(.permission) }
 
+        DevelopStep.enter("사진 앱에 저장")
         do {
             try PHPhotoLibrary.shared().performChangesAndWait {
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, data: output, options: nil)
@@ -272,6 +289,7 @@ final class CameraModel: ObservableObject {
         } catch {
             return .failure(.save)
         }
+        DevelopStep.enter("앱 안에 저장")
         guard let saved = try? PhotoStore.add(output) else { return .failure(.album) }
         return .success(saved)
     }

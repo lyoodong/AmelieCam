@@ -54,6 +54,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
     /// 35mm 화각으로 자르고, 초점 밖을 흐리고, 룩을 입힌 뒤 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
     func encodePhoto(_ photoData: Data, isRAW: Bool, metadata: [String: Any], info: CaptureInfo) -> Data? {
         let shot = info.shot
+        DevelopStep.enter("RAW 현상")
         guard let input = isRAW ? Self.developRAW(photoData)
                 : CIImage(data: photoData, options: [.applyOrientationProperty: true]) else { return nil }
         var source = pixels(from: input.cropped(to: Self.center(of: input.extent, field: info.field)), scale: 1)
@@ -63,6 +64,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
             source = blurred
             isBlurred = true
         }
+        DevelopStep.enter("필터 적용")
         let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
         guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED,
                                                                soften: Float(shot.softness) / 10, grain: Float(shot.grain) / 100)?
@@ -80,15 +82,17 @@ final class FilmGradeProcessor: @unchecked Sendable {
             // 임시: 찍은 사진을 보고 값을 정하려고 렌즈 위치와 그때의 설정을 남긴다.
             // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
             let model = lensBlur.status
+            let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
             exif[kCGImagePropertyExifUserComment as String] = String(
                 format: "lens %.3f blur %d raw %d soften %.1f grain %.2f model %.1f cpu %d", info.lensPosition,
                 isBlurred ? 1 : 0, isRAW ? 1 : 0, Double(shot.softness) / 10, Double(shot.grain) / 100,
-                model?.seconds ?? -1, model?.isCPU == true ? 1 : 0)
+                seconds, usesCPU ? 1 : 0)
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil
         properties[kCGImagePropertyDNGDictionary as String] = nil
 
+        DevelopStep.enter("사진 파일 만들기")
         let result = CIImage(cgImage: graded).settingProperties(properties)
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         return context.heifRepresentation(of: result, format: .RGBA8, colorSpace: colorSpace, options: [quality: 0.92])

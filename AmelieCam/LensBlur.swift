@@ -84,12 +84,15 @@ final class LensBlur: @unchecked Sendable {
     }
 
     private func blur(_ source: Pixels, focus: CGPoint?, diopters: Float, colorSpace: CGColorSpace) -> Pixels? {
+        DevelopStep.enter("거리 추정")
         guard let depth = estimateDepth(of: source) else { return nil }
+        DevelopStep.enter("얼굴과 물체 찾기")
         let vision = source.makeImage(colorSpace: colorSpace).map { VNImageRequestHandler(cgImage: $0, options: [:]) }
         let faces = focus == nil ? vision.map(findFaces) ?? [] : []
         let points = focusPoints(tapped: focus, faces: faces)
         let distance = Self.diopters(of: faces, in: source) ?? diopters
         let subject = vision.flatMap { findSubject(at: points, vision: $0) }
+        DevelopStep.enter("배경 흐림")
         var result = Pixels(width: source.width, height: source.height)
         // C가 흐림을 다 계산할 때까지 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
         let succeeded = (subject?.values ?? []).withUnsafeBufferPointer { mask in
