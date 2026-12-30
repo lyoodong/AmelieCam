@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""현상 엔진과 배경 흐림을 검사한다. gcc만 있으면 된다.
+
+사용법: python3 Tools/check/engine.py
+1. 메모리·정의되지 않은 동작 검사를 켜고 여러 크기에서 실행, 나눠 돌려도 결과가 같은지
+2. 색: 회색이 회색으로 남고 밝기가 측정한 GR 곡선과 같은지, 어둡게 현상해도 하얀 곳이 하얀지
+3. HDF: 무늬의 굵기마다 대비가 줄어드는 비율이 실제 GR IIIx HDF와 같은지, 전체 밝기는 그대로인지
+4. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
+"""
+import math
+import os
+import pathlib
+import random
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+root = pathlib.Path(__file__).resolve().parent.parent.parent
+here, app = root / "Tools/check", root / "GRCam"
+failed = False
+
+
+def report(ok, text):
+    global failed
+    failed |= not ok
+    print("ok  " if ok else "FAIL", text)
+
+
+def pack(values):
+    return struct.pack(f"<{len(values)}e", *values)
+
+
+def gray_row(values):
+    """밝기 목록 → RGBA 16비트 실수 한 줄"""
+    return pack([v for value in values for v in (value, value, value, 1)])
+
+
+with tempfile.TemporaryDirectory() as name:
+    folder = pathlib.Path(name)
+    source, output = folder / "input.half", folder / "output.rgba"
+    strict = ["gcc", "-g", "-O1", "-Wno-unknown-pragmas", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app]
+    subprocess.run([*strict, here / "render.c", app / "gr_engine.c", "-o", folder / "render", "-lm"], check=True)
+    subprocess.run([*strict, here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)
+
+    def render(width, height, gain=1.0, hdf=0.0, sharpen=0.0, **extra):
+        run = subprocess.run([folder / "render", source, str(width), str(height), output, str(gain), str(hdf), str(sharpen)],
+                             capture_output=True, text=True, env={**os.environ, **extra})
+        if run.returncode:
+            report(False, f"현상 {width}x{height} HDF {hdf}: {run.stderr[:600]}")
+            sys.exit(1)
+        return output.read_bytes()
+
+    # 1. 색 그라데이션, 하얗게 잘린 등, 음수와 1을 넘는 값, 잡음
+    noise = random.Random(1)
+    for width, height in ((1, 1), (3, 200), (480, 360), (2100, 90)):
+        source.write_bytes(pack([v for y in range(height) for x in range(width) for v in (
+            *((3.0,) * 3 if (x // 40 + y // 40) % 9 == 4 else
+              (x / width + noise.uniform(-.02, .02), y / height + noise.uniform(-.02, .02), (x + y) / (width + height) - .1)), 1.0)]))
+        for hdf in (0, 1):
+            whole = render(width, height, 1.4, hdf, -1, BAND="100000")
+            report(whole == render(width, height, 1.4, hdf, -1, BAND="7"), f"{width}x{height} HDF {hdf}: 나눠 돌려도 같은 결과")
+    source.write_bytes(struct.pack("<4H", 0x7E00, 0x7C00, 0xFC00, 0x3C00) * 64 * 64)
+    render(64, 64, 1, 1, -1)
+    report(True, "숫자가 아닌 값과 무한대가 들어와도 멈추지 않음")
+
+    # 2. 곡선 위의 점과 비교한다. 흩뜨린 반올림 때문에 1까지는 다를 수 있다.
+    curve = [float(v) for v in re.findall(r"[\d.]+(?=f)", (app / "gr_curve.h").read_text().split("{", 2)[2])]
+    levels = [i / 32 for i in range(33)]
+    source.write_bytes(gray_row([v * v for v in levels for _ in range(16)]) * 16)
+    data = render(33 * 16, 16)
+    middle = [data[(8 * 33 * 16 + i * 16 + 8) * 4:][:3] for i in range(33)]
+    worst = max(abs(m[1] - curve[i * 8] * 255) for i, m in enumerate(middle))
+    report(len(curve) == 257 and all(len(set(m)) == 1 for m in middle) and worst <= 1.01, f"회색은 회색으로, GR 곡선과의 차이 최대 {worst:.2f}")
+    data = render(33 * 16, 16, 0.7)
+    middle = [data[(8 * 33 * 16 + i * 16 + 8) * 4 + 1] for i in range(33)]
+    report(middle[-1] == 255 and middle == sorted(middle), f"0.7배로 어둡게 현상해도 가득 찬 곳은 흰색({middle[-1]}), 밝기 역전 없음")
+
+    # 3. 회색 위의 약한 줄무늬. 켠 것과 끈 것의 대비를 나눈다. 값은 같은 장면을 켜고 끄고 찍은 두 쌍에서 쟀다.
+    width, height = 3000, 40
+    for cycles, measured in ((26, 0.93), (96, 0.87), (137, 0.85), (485, 0.67), (611, 0.64)):
+        wave = [0.2 + 0.06 * math.sin(2 * math.pi * cycles * x / width) for x in range(width)]
+        source.write_bytes(gray_row(wave) * height)
+        swings = []
+        for hdf in (0, 1):
+            data = render(width, height, 1, hdf)
+            total = [0.0, 0.0]
+            for x in range(width // 4, width * 3 // 4):
+                value = sum(data[(y * width + x) * 4 + 1] for y in range(16, 24)) / 8
+                angle = 2 * math.pi * cycles * x / width
+                total[0] += value * math.sin(angle)
+                total[1] += value * math.cos(angle)
+            swings.append(math.hypot(*total))
+        ratio = swings[1] / swings[0]
+        report(abs(ratio - measured) < 0.05, f"HDF, 긴 변에 줄무늬 {cycles}개: 대비 {ratio:.2f}배 (실제 GR {measured:.2f}배)")
+    source.write_bytes(gray_row([0.2] * 600) * 400)
+    flat = [render(600, 400, 1, hdf) for hdf in (0, 1)]
+    report(max(abs(a - b) for a, b in zip(*flat)) <= 1, "HDF: 고른 면의 밝기는 그대로")
+    source.write_bytes(b"".join(gray_row([1.0 if abs(x - 300) < 6 and abs(y - 200) < 6 else 0.004 for x in range(600)]) for y in range(400)))
+    glow = [render(600, 400, 1, hdf)[(200 * 600 + 312) * 4 + 1] for hdf in (0, 1)]
+    report(glow[1] > glow[0] + 10, f"HDF: 밝은 등 둘레가 밝아짐 {glow[0]} → {glow[1]}")
+
+    # 4. 배경 흐림
+    def blur(width, height, depth, size, *focus, **extra):
+        out = folder / "blur.half"
+        run = subprocess.run([folder / "blur", source, str(width), str(height), depth, *map(str, size), out, *map(str, focus)],
+                             capture_output=True, text=True, env={**os.environ, **{k: str(v) for k, v in extra.items()}})
+        if run.returncode:
+            report(False, f"배경 흐림 {width}x{height}: {run.stderr[:600]}")
+            sys.exit(1)
+        return out.read_bytes()
+
+    def line(data, width, y):
+        return [round(v, 4) for v in struct.unpack(f"<{width * 4}e", data[y * width * 8:][:width * 8])[::4]]
+
+    def swing(values):
+        return max(values) - min(values)
+
+    def stripes(width, half):
+        return [0.8 if x // half % 2 else 0.01 for x in range(width)]
+
+    # 초점이 멀수록, 세기가 약할수록 덜 흐려야 하고, 거리가 고르게 변하면 흐림도 끊기지 않고 커져야 한다.
+    depth, width, height = folder / "depth.f32", 1200, 300
+    depth.write_bytes(b"".join(struct.pack("<f", 1 - 0.9 * x / 119) for _ in range(30) for x in range(120)))
+    source.write_bytes(gray_row(stripes(width, 4)) * height)
+    contrasts = []
+    for diopters, strength in ((2, 1), (0.5, 1), (2, 0.3)):
+        shown = line(blur(width, height, depth, (120, 30), 0, 0.5, DIOPTERS=diopters, STRENGTH=strength), width, height // 2)
+        contrasts.append([swing(shown[x:x + 24]) for x in range(0, width - 24, 24)])
+    near, far, weak = contrasts
+    jump = max(a - b for a, b in zip(far, far[1:]))
+    report(sum(near) < sum(far) and sum(near) < sum(weak) and near[0] == far[0] and jump < 0.3,
+           f"흐림의 변화: 50cm {sum(near) / len(near):.2f} < 2m {sum(far) / len(far):.2f}, 세기 30% {sum(weak) / len(weak):.2f}, 옆 칸과의 차이 {jump:.2f}")
+
+    # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 물체를 주면 먼 곳에서도 그 안은 원본 그대로여야 한다.
+    depth.write_bytes(b"".join(struct.pack("<f", 5.0 if x < 20 else 1.0) for _ in range(30) for x in range(40)))
+    subject = folder / "subject.gray"
+    for width, height in ((480, 360), (1700, 1275), (900, 1200)):
+        row = gray_row(stripes(width, 6))
+        source.write_bytes(row * height)
+        original = line(row, width, 0)
+        shown = line(blur(width, height, depth, (40, 30), 0.25, 0.5, DIOPTERS=2), width, height // 2)
+        inside, outside = slice(width // 8, width * 3 // 8), slice(width * 5 // 8, width * 7 // 8)
+        report(shown[inside] == original[inside] and swing(shown[outside]) < 0.3,
+               f"배경 흐림 {width}x{height}: 초점 안은 원본 그대로, 밖의 줄무늬 대비 0.79 → {swing(shown[outside]):.2f}")
+        subject.write_bytes(bytes(255 if x < width * 3 // 4 else 0 for x in range(width)) * height)
+        shown = line(blur(width, height, depth, (40, 30), 0.25, 0.5, DIOPTERS=2, SUBJECT=subject), width, height // 2)
+        inside, outside = slice(width // 8, width * 23 // 32), slice(width * 13 // 16, width * 15 // 16)
+        report(shown[inside] == original[inside] and swing(shown[outside]) < 0.3,
+               f"물체 {width}x{height}: 물체 안은 원본 그대로, 밖의 줄무늬 대비 0.79 → {swing(shown[outside]):.2f}")
+sys.exit(failed)

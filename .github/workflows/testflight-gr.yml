@@ -1,0 +1,89 @@
+# 앱에 들어가는 파일이 바뀌어 main이나 gr 브랜치에 푸시되면 앱을 빌드해 TestFlight에 올린다.
+# 저장소 Secrets에 ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8이 없으면 빌드만 확인하고 끝낸다.
+# GitHub의 맥이 모자라면 15분쯤 기다리다 시작도 못 하고 취소된다. 그때는 Actions에서 Re-run all jobs를 누른다.
+name: TestFlight GR
+
+on:
+  push:
+    branches: [main, gr]
+    paths:
+      - 'GRCam/**'
+      - 'GRCam.xcodeproj/**'
+      - '.github/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 빌드하는 동안 새로 푸시하면 앞의 것은 멈추고 최신만 올린다.
+concurrency:
+  group: testflight-gr
+  cancel-in-progress: true
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      APPS: BDNM-GR
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # 임시: 애플이 RAW를 푸는 밝기가 PC에서 계산한 것과 같은지 본다. PC에서 현상한 평균은 80 81 75다. 결과는 실행 요약에 남고, 실패해도 빌드는 계속한다.
+      - name: RAW 밝기 확인
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          curl -sSfL --max-time 120 -o "$RUNNER_TEMP/xs.dng" 'https://raw.pixls.us/data/Apple/iPhone%20XS/IMG_1105.dng'
+          clang -O2 -c GRCam/gr_engine.c -o "$RUNNER_TEMP/gr_engine.o"
+          swiftc -O Tools/check/raw_scale/main.swift GRCam/LinearPhoto.swift GRCam/Pixels.swift \
+            -import-objc-header GRCam/Bridging-Header.h "$RUNNER_TEMP/gr_engine.o" -o "$RUNNER_TEMP/raw_scale"
+          "$RUNNER_TEMP/raw_scale" "$RUNNER_TEMP/xs.dng" 0.0471 0.370
+
+      # 여기서 서명하면 실행할 때마다 개발 인증서가 새로 생기므로, 서명은 올릴 때만 한다.
+      - name: 아카이브
+        run: |
+          xcodebuild -version
+          for app in $APPS; do
+            echo "::group::$app"
+            if ! xcodebuild archive -quiet -project GRCam.xcodeproj -scheme "$app" \
+              -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/$app.xcarchive" \
+              CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+              > "$RUNNER_TEMP/$app.log" 2>&1; then
+              cat "$RUNNER_TEMP/$app.log"
+              { echo "### $app 빌드 실패"; echo '```'; grep 'error:' "$RUNNER_TEMP/$app.log" | sort -u | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            cat "$RUNNER_TEMP/$app.log"
+            echo "::endgroup::"
+          done
+          echo "빌드 $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT: $APPS 아카이브 성공" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: TestFlight에 올리기
+        if: env.KEY_ID != ''
+        env:
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$KEY_P8" > "$key"
+          failed=0
+          for app in $APPS; do
+            echo "::group::$app"
+            if xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/$app.xcarchive" \
+              -exportPath "$RUNNER_TEMP/$app" -exportOptionsPlist .github/ExportOptions.plist \
+              -allowProvisioningUpdates -authenticationKeyPath "$key" \
+              -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+              > "$RUNNER_TEMP/$app.log" 2>&1; then
+              echo "$app: 올림" >> "$GITHUB_STEP_SUMMARY"
+            else
+              failed=1
+              { echo "### $app 올리기 실패"; echo '```'; grep -i 'error' "$RUNNER_TEMP/$app.log" | sort -u | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            cat "$RUNNER_TEMP/$app.log"
+            echo "::endgroup::"
+          done
+          rm -f "$key"
+          exit $failed
