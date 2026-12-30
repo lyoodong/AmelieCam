@@ -68,7 +68,7 @@ final class PhotoDeveloper: @unchecked Sendable {
             isBlurred = true
         }
         DevelopStep.enter(.look)
-        guard let developed = GREngine.develop(source, gain: input.gain, hdf: shot.usesHDF ? 1 : 0,
+        guard let developed = GREngine.develop(source, gain: input.gain * input.brightness, hdf: shot.usesHDF ? 1 : 0,
                                                 grain: Float(shot.grain) / 10, look: Look(shot))?.makeImage() else { return nil }
 
         DevelopStep.enter(.encode)
@@ -92,7 +92,7 @@ final class PhotoDeveloper: @unchecked Sendable {
             exif[kCGImagePropertyExifUserComment as String] = String(
                 format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f mid %.3f high %.3f view %.3f model %.1f cpu %d ",
                 info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int(Self.blurStrength * 100) : 0, Double(shot.grain) / 10,
-                input.baseline, input.gain, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0)
+                input.baseline, input.gain * input.brightness, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0)
                 + "look \(look) print \(shot.usesPrint ? 1 : 0) " + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
         }

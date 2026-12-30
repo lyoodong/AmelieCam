@@ -7,6 +7,7 @@ final class ViewTone: @unchecked Sendable {
     private static let gainRange: ClosedRange<Float> = 0.2...4
 
     private let lock = NSLock()
+    /// 영상의 빛에 곱하는 값. 저장하는 사진에만 더 곱하는 rawBrightness는 빼고 배운다.
     private var gain: Float
     /// 한 장이라도 찍어 밝기를 맞췄으면 true.
     private var isLearned: Bool
@@ -18,7 +19,7 @@ final class ViewTone: @unchecked Sendable {
         let saved = UserDefaults.standard.object(forKey: Self.gainKey) as? Float
         gain = saved ?? 1
         isLearned = saved != nil
-        view = gr_view_create(gain, nil)
+        view = gr_view_create(gain * LinearPhoto.rawBrightness, nil)
     }
 
     deinit { gr_view_destroy(view) }
@@ -63,10 +64,10 @@ final class ViewTone: @unchecked Sendable {
     /// 잠근 채로 부른다.
     private func rebuild() {
         gr_view_destroy(view)
-        view = gr_view_create(gain, look?.pointer)
+        view = gr_view_create(gain * LinearPhoto.rawBrightness, look?.pointer)
     }
 
-    /// 찍는 순간 영상의 빛 `view`와 저장한 사진의 빛 `photo`를 견줘 다음 화면의 밝기를 정한다.
+    /// 찍는 순간 영상의 빛 `view`와 기준 노출만 맞춘 사진의 빛 `photo`를 견줘 다음 화면의 밝기를 정한다.
     /// 너무 어둡거나 하얗게 날아간 장면에서는 비율을 믿을 수 없어 배우지 않는다.
     func learn(view seen: Float, photo: Float) {
         guard seen > 0.003, seen < 0.8, photo > 0 else { return }

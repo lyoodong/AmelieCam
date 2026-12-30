@@ -7,7 +7,7 @@
 
 ## 사진이 만들어지는 순서
 
-1. **RAW 풀기** `LinearPhoto.swift`: 아이폰의 톤 보정, 윤곽 강조, 어두운 곳 밝히기를 모두 끄고 빛의 양 그대로 편다. RAW에 적힌 기준 노출로 GR과 밝기를 맞춘다.
+1. **RAW 풀기** `LinearPhoto.swift`: 아이폰의 톤 보정, 윤곽 강조, 어두운 곳 밝히기를 모두 끄고 빛의 양 그대로 편다. RAW에 적힌 기준 노출로 GR과 밝기를 맞추고, 아이폰이 더 밝게 찍는 만큼 0.6배로 낮춘다(`rawBrightness`).
 2. **배경 흐림** `LensBlur.swift`, `lens_blur.c`: Depth Anything V2로 거리를 추정해 초점 밖을 흐린다. 세기는 35mm f/1.0과 같게 고정했다(`PhotoDeveloper.swift`의 `blurStrength` 1). 실제 GR IIIx(f/2.8)는 0.3쯤이다.
 3. **HDF** `gr_engine.c`: 색을 입히기 전, 빛의 단계에서 일부를 둘레로 번지게 한다.
 4. **색, 선명도, 입자** `gr_engine.c`, `gr_curve.h`: GR의 밝기 곡선을 채널마다 똑같이 입히고 가는 디테일을 살린 뒤, 색 없이 밝기만 흔드는 입자를 더한다.

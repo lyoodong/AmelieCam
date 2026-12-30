@@ -5,11 +5,16 @@ struct LinearPhoto {
     /// GR의 RAW에 적힌 기준 노출(EV). 밝기 곡선은 이만큼 어둡게 찍힌 센서 값에서 쟀다.
     private static let referenceExposure: Float = -0.506
 
+    /// 아이폰은 같은 장면을 GR보다 밝게 찍는다. 기준 노출만 맞추면 하늘이 날아가고 검정이 떠서 RAW에는 이만큼 더 곱한다.
+    static let rawBrightness: Float = 0.6
+
     let image: CIImage
     /// RAW에 적힌 기준 노출(EV).
     let baseline: Float
-    /// 빛의 양에 곱해 GR의 밝기에 맞추는 값.
+    /// 빛의 양에 곱해 GR과 기준 노출을 맞추는 값. 거리를 추정하는 그림은 이 밝기로 만든다.
     let gain: Float
+    /// 저장하는 사진에만 더 곱하는 값.
+    let brightness: Float
 
     /// RAW를 톤 보정 없이 푼다. 아이폰이 윤곽을 세우고 어두운 곳을 밝히는 처리는 모두 끈다.
     init?(raw data: Data) {
@@ -29,6 +34,7 @@ struct LinearPhoto {
         image = output
         // 카메라마다 센서를 어둡게 찍는 정도가 달라, 기준 노출의 차이만큼 밝혀 GR과 맞춘다.
         gain = min(max(exp2(baseline - Self.referenceExposure), 0.7), 4)
+        brightness = Self.rawBrightness
     }
 
     /// RAW를 찍지 못했을 때만 쓴다. 이미 톤이 입혀져 있어 GR의 곡선을 한 번 더 입히면 너무 밝고 진하므로 어둡게 넣는다.
@@ -37,5 +43,6 @@ struct LinearPhoto {
         image = output
         baseline = 0
         gain = 0.7
+        brightness = 1
     }
 }
