@@ -8,10 +8,18 @@ struct ShotSettings {
     /// 입자의 세기. 10% 단위이고 0이면 끈다.
     var grain = 3
     static let grainRange = 0...10
+    /// 리코의 색 위에 입히는 필름 색. nil이면 입히지 않는다.
+    var film: Film?
+    /// 필름마다 고른 버전. 0이 V1이고, 고르지 않은 필름은 최신 버전이다.
+    var versions: [Film: Int] = [:]
+    /// 인화지 효과. 흰색이 낮아지고 검정이 떠서 필름을 인화한 것처럼 보인다.
+    var usesPrint = false
     /// 눌러서 초점을 맞춘 곳. 카메라 화면 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
     var focus: CGPoint?
     /// 셔터를 누를 때 촬영 화면의 빛의 양. 저장한 사진과 견줘 화면의 밝기를 맞춘다.
     var viewLight: Float?
+
+    func version(of film: Film) -> Int { versions[film] ?? film.versionCount - 1 }
 }
 
 /// 35mm 필름으로 환산한 화각. GR III는 28mm, GR IIIx는 40mm다.
@@ -22,14 +30,14 @@ enum FocalLength: Int, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-/// GR의 사진은 3:2다.
+/// 가로 4:3, 세워 찍으면 3:4다. 센서와 같은 비율이라 GR의 3:2보다 위아래가 더 담긴다.
 enum Frame {
-    static let aspect: CGFloat = 3 / 2
+    static let aspect: CGFloat = 4 / 3
 
     /// 카메라 화면에서 이 화각이 차지하는 한가운데의 정수 영역. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
     static func area(in extent: CGRect, equivalent: CGFloat, focal: FocalLength) -> CGRect {
         let field = min(1, equivalent / CGFloat(focal.rawValue))
-        // 긴 변의 화각을 맞추고, 짧은 변은 3:2로 자른다.
+        // 긴 변의 화각을 맞추고, 짧은 변은 화면비로 자른다.
         let width = min((extent.width * field).rounded(), extent.width)
         let height = min((width / aspect).rounded(), extent.height)
         return CGRect(x: extent.minX + ((extent.width - width) / 2).rounded(.down),

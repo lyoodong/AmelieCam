@@ -50,13 +50,14 @@ struct LinearPixels {
 
 /// gr_engine.c 래퍼. 색과 HDF의 계산은 모두 C 엔진에 있고 여기서는 행 단위 병렬 실행만 맡는다.
 enum GREngine {
-    /// HDF와 리코의 색, 입자를 입힌다.
-    static func develop(_ source: LinearPixels, gain: Float, hdf: Float, grain: Float) -> Pixels? {
+    /// HDF와 리코의 색, 입자, 룩을 입힌다.
+    static func develop(_ source: LinearPixels, gain: Float, hdf: Float, grain: Float, look: Look?) -> Pixels? {
         var result = Pixels(width: source.width, height: source.height)
+        defer { withExtendedLifetime(look) {} } // 엔진이 포인터를 들고 있으므로 끝날 때까지 지워지지 않게 붙잡는다
         let succeeded = source.data.withUnsafeBytes { input in
             result.data.withUnsafeMutableBytes { output -> Bool in
                 guard let job = gr_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
-                                          gr_settings(gain: gain, hdf: hdf, sharpen: -1, grain: grain),
+                                          gr_settings(gain: gain, hdf: hdf, sharpen: -1, grain: grain, look: look?.pointer),
                                           output.bindMemory(to: UInt8.self).baseAddress) else { return false }
                 defer { gr_destroy(job) }
                 for pass in 0..<gr_pass_count() {

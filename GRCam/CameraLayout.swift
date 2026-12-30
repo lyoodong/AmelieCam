@@ -2,13 +2,17 @@ import CoreGraphics
 
 /// 가로 촬영 화면의 배치. 좌표는 가로로 든 화면 전체의 좌상단 기준이다.
 /// 앱은 세로 고정이고, CameraScreen이 이 화면을 통째로 돌려서 그린다.
-/// 왼쪽에 뷰파인더, 오른쪽에 화각 스위치, 작은 버튼 세 개, 입자 슬라이더, 셔터가 있다.
+/// 왼쪽에 뷰파인더, 가운데에 인화지와 필름 스위치, 오른쪽에 화각 스위치, 격자와 HDF 버튼, 입자 슬라이더가 있다.
+/// 셔터는 오른쪽 아래, 찍은 사진 버튼은 셔터의 왼쪽이고 둘의 바닥을 맞춘다.
 struct CameraLayout {
     /// 화면 높이에서 위아래 여백 하나가 차지하는 비율. 393pt 화면에서 32pt다.
     private static let margin: CGFloat = 32 / 393
     /// 버튼 묶음의 폭과 화면 오른쪽 끝에서의 거리.
     static let panelWidth: CGFloat = 148
     private static let panelMargin: CGFloat = 32
+    /// 인화지와 필름 스위치 줄의 폭과, 버튼 묶음과의 사이.
+    static let filmWidth: CGFloat = 121
+    private static let filmMargin: CGFloat = 16
     static let infoHeight: CGFloat = 32
     static let switchHeight: CGFloat = 48
     static let keySize: CGFloat = 44
@@ -22,15 +26,18 @@ struct CameraLayout {
     let grid: CGPoint
     let album: CGPoint
     let hdf: CGPoint
-    /// 입자 슬라이더. 버튼 줄과 셔터 사이의 한가운데다.
     let grain: CGPoint
+    let print: CGPoint
+    /// 필름 스위치 줄. `Film.allCases`의 순서다.
+    let films: [CGPoint]
     let shutter: CGPoint
 
     /// `leading`은 다이내믹 아일랜드를 피하는 왼쪽 안전 영역, `aspect`는 사진의 가로÷세로.
     init(size: CGSize, leading: CGFloat, aspect: CGFloat) {
         let top = size.height * Self.margin
         let panel = size.width - Self.panelMargin - Self.panelWidth
-        let left = max(leading + 13, 24), right = panel - 24
+        let film = panel - Self.filmMargin - Self.filmWidth
+        let left = max(leading + 13, 24), right = film - 24
 
         // 위아래 여백과 좌우 폭 가운데 먼저 닿는 쪽까지 채운다.
         let height = min(size.height - top * 2, (right - left) / aspect)
@@ -42,10 +49,12 @@ struct CameraLayout {
         let center = panel + Self.panelWidth / 2, half = Self.keySize / 2
         let keys = top + Self.switchHeight + 16 + half
         focalSwitch = CGPoint(x: center, y: top + Self.switchHeight / 2)
-        grid = CGPoint(x: panel + half, y: keys)
-        album = CGPoint(x: center, y: keys)
-        hdf = CGPoint(x: panel + Self.panelWidth - half, y: keys)
+        grid = CGPoint(x: center - Self.panelWidth / 4, y: keys)
+        hdf = CGPoint(x: center + Self.panelWidth / 4, y: keys)
         shutter = CGPoint(x: center, y: size.height - top - Self.shutterSize / 2)
-        grain = CGPoint(x: center, y: (keys + half + shutter.y - Self.shutterSize / 2) / 2)
+        grain = CGPoint(x: center, y: keys + half + 44)
+        album = CGPoint(x: film + Self.filmWidth - half, y: size.height - top - half)
+        print = CGPoint(x: film + Self.filmWidth / 2, y: focalSwitch.y)
+        films = Film.allCases.indices.map { CGPoint(x: film + Self.filmWidth / 2, y: keys + CGFloat($0) * (Self.keySize + 8)) }
     }
 }

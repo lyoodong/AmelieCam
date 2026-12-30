@@ -1,7 +1,7 @@
 import CoreImage
 import ImageIO
 
-/// 촬영 화면에 리코 GR의 색을 입혀 보여 주고, 촬영한 RAW를 같은 색으로 현상해 인코딩한다.
+/// 촬영 화면에 리코 GR의 색과 고른 룩을 입혀 보여 주고, 촬영한 RAW를 같은 색으로 현상해 인코딩한다.
 /// Core Image는 RAW 풀기·축소·인코딩에만 쓰고 색과 HDF는 GREngine이 계산한다.
 final class PhotoDeveloper: @unchecked Sendable {
     struct Preview {
@@ -29,6 +29,9 @@ final class PhotoDeveloper: @unchecked Sendable {
     /// 지금 촬영 화면의 빛의 양.
     var viewLight: Float? { viewTone.light }
 
+    /// 촬영 화면에 입힐 필름과 인화지 효과를 바꾼다.
+    func showLook(of shot: ShotSettings) { viewTone.show(Look(shot)) }
+
     /// 저장 사진과 같은 구도로 자르고 색을 입힌다. HDF와 입자, 배경 흐림은 찍은 뒤에만 입힌다. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
     func preview(_ image: CIImage, equivalent: CGFloat, focal: FocalLength, samplesBackdrop: Bool) -> Preview? {
         let area = Frame.area(in: image.extent, equivalent: equivalent, focal: focal)
@@ -43,7 +46,7 @@ final class PhotoDeveloper: @unchecked Sendable {
                        backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
     }
 
-    /// 화각대로 자르고, 초점 밖을 흐리고, 리코의 색과 HDF, 입자를 입힌 뒤 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
+    /// 화각대로 자르고, 초점 밖을 흐리고, 리코의 색과 HDF, 입자, 룩을 입힌 뒤 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
     func encodePhoto(_ photoData: Data, isRAW: Bool, metadata: [String: Any], info: CaptureInfo) -> Data? {
         DevelopStep.enter(.raw)
         let shot = info.shot
@@ -66,7 +69,7 @@ final class PhotoDeveloper: @unchecked Sendable {
         }
         DevelopStep.enter(.look)
         guard let developed = GREngine.develop(source, gain: input.gain, hdf: shot.usesHDF ? 1 : 0,
-                                                grain: Float(shot.grain) / 10)?.makeImage() else { return nil }
+                                                grain: Float(shot.grain) / 10, look: Look(shot))?.makeImage() else { return nil }
 
         DevelopStep.enter(.encode)
         var properties = metadata
@@ -81,13 +84,16 @@ final class PhotoDeveloper: @unchecked Sendable {
             // 임시: 찍은 사진을 보고 값을 정하려고 그때의 설정과 센서 값, 단계마다 걸린 시간을 남긴다.
             // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
             // view는 찍는 순간 촬영 화면의 빛의 양의 중간값이다.
+            // look은 필름과 버전이고 끄면 none, print는 인화지 효과다.
             // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
             let model = lensBlur.status
+            let look = shot.film.map { "\($0.rawValue)\(shot.version(of: $0) + 1)" } ?? "none"
             let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
             exif[kCGImagePropertyExifUserComment as String] = String(
                 format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f mid %.3f high %.3f view %.3f model %.1f cpu %d ",
                 info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int(Self.blurStrength * 100) : 0, Double(shot.grain) / 10,
-                input.baseline, input.gain, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0) + DevelopStep.timings
+                input.baseline, input.gain, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0)
+                + "look \(look) print \(shot.usesPrint ? 1 : 0) " + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

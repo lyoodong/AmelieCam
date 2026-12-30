@@ -24,6 +24,9 @@ final class CameraModel: ObservableObject {
     private static let focalKey = "focalLength"
     private static let hdfKey = "usesHDF"
     private static let grainKey = "grain"
+    private static let filmKey = "film"
+    private static let versionsKey = "filmVersions"
+    private static let printKey = "usesPrint"
     private static let preparedKey = "preparedFor"
     private nonisolated static let thumbnailEdge = 320
 
@@ -54,7 +57,13 @@ final class CameraModel: ObservableObject {
         if let saved = UserDefaults.standard.object(forKey: Self.grainKey) as? Int, ShotSettings.grainRange.contains(saved) {
             shot.grain = saved
         }
+        shot.film = UserDefaults.standard.string(forKey: Self.filmKey).flatMap(Film.init)
+        for (key, version) in UserDefaults.standard.dictionary(forKey: Self.versionsKey) as? [String: Int] ?? [:] {
+            if let film = Film(rawValue: key), (0..<film.versionCount).contains(version) { shot.versions[film] = version }
+        }
+        shot.usesPrint = UserDefaults.standard.bool(forKey: Self.printKey)
         self.shot = shot
+        developer.showLook(of: shot)
         // 아이폰은 앱 빌드나 iOS가 바뀌면 모델을 다시 준비한다. 그때만 스플래시를 띄운다.
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         let environment = "\(build), iOS \(UIDevice.current.systemVersion)"
@@ -155,6 +164,32 @@ final class CameraModel: ObservableObject {
         guard grain != shot.grain else { return }
         shot.grain = grain
         UserDefaults.standard.set(grain, forKey: Self.grainKey)
+    }
+
+    /// 켜진 필름이면 끄고, 아니면 그 필름으로 바꾼다. 한 번에 하나만 입힌다.
+    func toggle(_ film: Film) {
+        shot.film = shot.film == film ? nil : film
+        lookChanged()
+    }
+
+    /// 버전을 고르면 그 필름을 켠다.
+    func select(version: Int, of film: Film) {
+        shot.versions[film] = version
+        shot.film = film
+        lookChanged()
+    }
+
+    func togglePrint() {
+        shot.usesPrint.toggle()
+        lookChanged()
+    }
+
+    private func lookChanged() {
+        developer.showLook(of: shot)
+        let versions = shot.versions.map { ($0.key.rawValue, $0.value) }
+        UserDefaults.standard.set(shot.film?.rawValue, forKey: Self.filmKey)
+        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: versions), forKey: Self.versionsKey)
+        UserDefaults.standard.set(shot.usesPrint, forKey: Self.printKey)
     }
 
     /// 앱 안의 사본만 지운다. 사진 앱에 저장된 사진은 그대로 둔다.

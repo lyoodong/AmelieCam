@@ -1,6 +1,6 @@
 import Foundation
 
-/// 촬영 화면에 GR의 색을 입힌다. 색의 계산은 gr_engine.c에 있다.
+/// 촬영 화면에 GR의 색과 고른 룩을 입힌다. 색의 계산은 gr_engine.c에 있다.
 /// 아이폰 영상과 RAW는 밝기의 기준이 달라, 찍을 때마다 저장한 사진과 같은 밝기로 보이게 맞춰 간다.
 final class ViewTone: @unchecked Sendable {
     private static let gainKey = "viewGain"
@@ -10,6 +10,7 @@ final class ViewTone: @unchecked Sendable {
     private var gain: Float
     /// 한 장이라도 찍어 밝기를 맞췄으면 true.
     private var isLearned: Bool
+    private var look: Look?
     private var view: OpaquePointer?
     private var middle: Float?
 
@@ -17,7 +18,7 @@ final class ViewTone: @unchecked Sendable {
         let saved = UserDefaults.standard.object(forKey: Self.gainKey) as? Float
         gain = saved ?? 1
         isLearned = saved != nil
-        view = gr_view_create(gain)
+        view = gr_view_create(gain, nil)
     }
 
     deinit { gr_view_destroy(view) }
@@ -52,6 +53,19 @@ final class ViewTone: @unchecked Sendable {
         }
     }
 
+    func show(_ look: Look?) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.look = look
+        rebuild()
+    }
+
+    /// 잠근 채로 부른다.
+    private func rebuild() {
+        gr_view_destroy(view)
+        view = gr_view_create(gain, look?.pointer)
+    }
+
     /// 찍는 순간 영상의 빛 `view`와 저장한 사진의 빛 `photo`를 견줘 다음 화면의 밝기를 정한다.
     /// 너무 어둡거나 하얗게 날아간 장면에서는 비율을 믿을 수 없어 배우지 않는다.
     func learn(view seen: Float, photo: Float) {
@@ -62,8 +76,7 @@ final class ViewTone: @unchecked Sendable {
         // 한 장에 크게 흔들리지 않게 지금 값과 반씩 섞는다.
         gain = isLearned ? (gain * target).squareRoot() : target
         isLearned = true
-        gr_view_destroy(view)
-        view = gr_view_create(gain)
+        rebuild()
         UserDefaults.standard.set(gain, forKey: Self.gainKey)
     }
 }

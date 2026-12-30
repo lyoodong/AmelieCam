@@ -142,6 +142,92 @@ void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int3
     }
 }
 
+// ---- 룩 ----
+
+// 인화지: 종이의 흰색은 원본보다 어둡고 검정은 조금 떠 있으며, 진한 색일수록 염료처럼 차분해진다.
+// AmelieCam이 시네틴트 앱의 결과물을 참고해 정했던 값이다(엔진 v8). 나중에 더한 누런 바랜 색은 넣지 않는다.
+static const float PRINT_LIGHT = 0.64f, PRINT_BLACK = 0.011f, PRINT_MUTE = 0.14f;
+
+enum { LOOK_STEPS = 1024, LUT_COUNT = GR_LUT_SIZE * GR_LUT_SIZE * GR_LUT_SIZE * 3 };
+
+struct gr_look {
+    int32_t uses_lut, uses_print;
+    float lut[LUT_COUNT];         // R이 가장 빠르게 변한다
+    float light[LOOK_STEPS + 1];  // 화면의 값 → 빛의 양
+    float shown[LOOK_STEPS + 1];  // 빛의 양의 제곱근 → 화면의 값
+};
+
+static double srgb_decode(double v) {
+    if (v <= 0.04045) return v / 12.92;
+    const double t = (v + 0.055) / 1.055, square = t * t; // t^2.4 = t² × (t²의 다섯제곱근)
+    double root = 1;
+    for (int i = 0; i < 24; i++) root = (4 * root + square / (root * root * root * root)) / 5;
+    return square * root;
+}
+
+static double srgb_encode(double v) {
+    if (v <= 0.0031308) return v * 12.92;
+    const double quarter = __builtin_sqrt(__builtin_sqrt(v)); // v^(1/2.4) = (v^(1/4)의 세제곱근)⁵
+    double root = 1;
+    for (int i = 0; i < 24; i++) root = (2 * root + quarter / (root * root)) / 3;
+    return 1.055 * root * root * root * root * root - 0.055;
+}
+
+static inline float table(const float *values, float v) {
+    const float p = clamp01(v) * LOOK_STEPS;
+    int32_t i = (int32_t)p;
+    if (i > LOOK_STEPS - 1) i = LOOK_STEPS - 1;
+    return values[i] + (values[i + 1] - values[i]) * (p - (float)i);
+}
+
+static inline void sample_lut(const float *lut, float *rgb) {
+    enum { N = GR_LUT_SIZE };
+    int32_t i[3];
+    float f[3];
+    for (int c = 0; c < 3; c++) {
+        const float p = clamp01(rgb[c]) * (N - 1);
+        i[c] = (int32_t)p;
+        if (i[c] > N - 2) i[c] = N - 2;
+        f[c] = p - (float)i[c];
+    }
+    const float *b0 = lut + ((i[2] * N + i[1]) * N + i[0]) * 3, *g0 = b0 + N * 3, *b1 = b0 + N * N * 3, *g1 = b1 + N * 3;
+    for (int c = 0; c < 3; c++) {
+        const float a = b0[c] + (b0[c + 3] - b0[c]) * f[0], b = g0[c] + (g0[c + 3] - g0[c]) * f[0];
+        const float d = b1[c] + (b1[c + 3] - b1[c]) * f[0], e = g1[c] + (g1[c + 3] - g1[c]) * f[0];
+        const float low = a + (b - a) * f[1], high = d + (e - d) * f[1];
+        rgb[c] = low + (high - low) * f[2];
+    }
+}
+
+gr_look *gr_look_create(const uint8_t *lut, int32_t length, int32_t uses_print) {
+    if (lut && length != LUT_COUNT * 2) return NULL;
+    gr_look *look = malloc(sizeof *look);
+    if (!look) return NULL;
+    look->uses_lut = lut != NULL;
+    look->uses_print = uses_print != 0;
+    for (int32_t i = 0; i < LUT_COUNT; i++) look->lut[i] = lut ? (float)(lut[i * 2] | lut[i * 2 + 1] << 8) / 65535 : 0;
+    for (int32_t i = 0; i <= LOOK_STEPS; i++) {
+        const double v = (double)i / LOOK_STEPS;
+        look->light[i] = (float)srgb_decode(v);
+        look->shown[i] = (float)srgb_encode(v * v);
+    }
+    return look;
+}
+
+void gr_look_destroy(gr_look *look) { free(look); }
+
+void gr_look_apply(const gr_look *look, float *rgb) {
+    if (look->uses_lut) sample_lut(look->lut, rgb);
+    if (!look->uses_print) return;
+    float light[3];
+    for (int c = 0; c < 3; c++) light[c] = table(look->light, rgb[c]);
+    const float high = maxf(light[0], maxf(light[1], light[2])), low = -maxf(-light[0], maxf(-light[1], -light[2]));
+    const float gray = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
+    const float keep = high > 0 ? 1 - PRINT_MUTE * (high - low) / high : 1;
+    for (int c = 0; c < 3; c++)
+        rgb[c] = table(look->shown, __builtin_sqrtf((gray + (light[c] - gray) * keep) * PRINT_LIGHT + PRINT_BLACK));
+}
+
 // ---- 작업 ----
 
 gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_settings settings, uint8_t *dst) {
@@ -404,8 +490,11 @@ static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
             noise ^= noise >> 17;
             noise ^= noise << 5;
             const float round = (float)(noise >> 8) * (1.0f / 16777216);
+            float rgb[3];
+            for (int c = 0; c < 3; c++) rgb[c] = clamp01(from[x * 3 + c] + change);
+            if (j->settings.look) gr_look_apply(j->settings.look, rgb);
             for (int c = 0; c < 3; c++) {
-                const float v = clamp01(from[x * 3 + c] + change) * 255;
+                const float v = rgb[c] * 255;
                 out[c] = v >= 254.5f ? 255 : (uint8_t)(v + round);
             }
             out[3] = 255;
@@ -445,22 +534,25 @@ static const float VIEW_COLOR = 0.67f;
 struct gr_view {
     float light[256];
     uint8_t shown[VIEW_STEPS + 1]; // 빛의 양 → 화면의 값
+    int32_t has_look;
+    float look[LUT_COUNT]; // LUT와 인화지를 합쳐 둔 표. 프레임마다 따로 계산하면 느리다
 };
 
-float gr_light(uint8_t value) {
-    const double v = value / 255.0;
-    if (v <= 0.04045) return (float)(v / 12.92);
-    const double t = (v + 0.055) / 1.055, square = t * t; // t^2.4 = t² × (t²의 다섯제곱근)
-    double root = 1;
-    for (int i = 0; i < 24; i++) root = (4 * root + square / (root * root * root * root)) / 5;
-    return (float)(square * root);
-}
+float gr_light(uint8_t value) { return (float)srgb_decode(value / 255.0); }
 
-gr_view *gr_view_create(float gain) {
+gr_view *gr_view_create(float gain, const gr_look *look) {
     gr_view *view = malloc(sizeof *view);
     if (!view) return NULL;
     for (int i = 0; i < 256; i++) view->light[i] = gr_light((uint8_t)i);
     for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)(tone(expose((float)i / VIEW_STEPS, gain)) * 255 + 0.5f);
+    view->has_look = look != NULL;
+    for (int32_t i = 0; look && i < LUT_COUNT / 3; i++) {
+        float *rgb = view->look + i * 3;
+        rgb[0] = (float)(i % GR_LUT_SIZE) / (GR_LUT_SIZE - 1);
+        rgb[1] = (float)(i / GR_LUT_SIZE % GR_LUT_SIZE) / (GR_LUT_SIZE - 1);
+        rgb[2] = (float)(i / (GR_LUT_SIZE * GR_LUT_SIZE)) / (GR_LUT_SIZE - 1);
+        gr_look_apply(look, rgb);
+    }
     return view;
 }
 
@@ -471,5 +563,9 @@ void gr_view_run(const gr_view *view, uint8_t *pixels, int32_t width, int32_t fi
     for (size_t i = 0; i < (size_t)(last - first) * (size_t)width; i++, p += 4) {
         const float rgb[3] = {view->light[p[0]], view->light[p[1]], view->light[p[2]]}, gray = luma(rgb);
         for (int c = 0; c < 3; c++) p[c] = view->shown[(int32_t)(clamp01(gray + (rgb[c] - gray) * VIEW_COLOR) * VIEW_STEPS + 0.5f)];
+        if (!view->has_look) continue;
+        float shown[3] = {(float)p[0] / 255, (float)p[1] / 255, (float)p[2] / 255};
+        sample_lut(view->look, shown);
+        for (int c = 0; c < 3; c++) p[c] = (uint8_t)(shown[c] * 255 + 0.5f);
     }
 }

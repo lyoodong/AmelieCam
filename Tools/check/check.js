@@ -35,6 +35,16 @@ function checkProject() {
   const model = fs.readFileSync(path.join(app, 'LensBlur.swift'), 'utf8').match(/modelName = "(\w+)"/)[1];
   report(fs.existsSync(path.join(app, `${model}.mlpackage/Data/com.apple.CoreML/weights/weight.bin`)), `거리 추정 모델: ${model}`);
 
+  // LUT가 빠지면 빌드도 되고 앱도 켜지지만, 고른 필름이 조용히 빠진다.
+  const film = fs.readFileSync(path.join(app, 'Film.swift'), 'utf8'), folder = path.join(app, 'Assets.xcassets/LUT');
+  const names = [...film.matchAll(/case \.(\w+): (\d+)$/gm)].flatMap(([, id, count]) => Array.from({ length: +count }, (_, i) => `${id}${i + 1}`));
+  const whole = names.filter((name) => {
+    const contents = path.join(folder, `${name}.dataset/Contents.json`), lut = path.join(folder, `${name}.dataset/${name}.lut`);
+    return fs.existsSync(contents) && JSON.parse(fs.readFileSync(contents, 'utf8')).data[0].filename === `${name}.lut` && fs.existsSync(lut) && fs.statSync(lut).size === 33 ** 3 * 6;
+  });
+  const extra = fs.readdirSync(folder).filter((name) => name.endsWith('.dataset') && !names.includes(name.slice(0, -8)));
+  report(names.length === 16 && whole.length === names.length && !extra.length, `필름 LUT ${whole.length}/${names.length}개: ${names.join(' ')}${extra.length ? ` / 쓰지 않는 파일 ${extra}` : ''}`);
+
   const plain = (text) => String(text).replace(/"/g, '');
   for (const [key, target] of Object.entries(byType.PBXNativeTarget)) {
     const name = plain(target.name);

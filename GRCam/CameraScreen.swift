@@ -7,6 +7,8 @@ struct CameraScreen: View {
     @State private var focusMark: CGPoint?
     @State private var focusID = 0
     @State private var showsAlbum = false
+    /// 버전을 고르는 중인 필름.
+    @State private var choosing: Film?
     /// 찍은 사진 버튼의 띠가 돌기 시작한 때. 돌지 않으면 nil.
     @State private var ringStart: Date?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -28,12 +30,25 @@ struct CameraScreen: View {
                     ShotInfoLine(info: model.info, edge: .bottom)
                         .frame(width: layout.photo.width, height: CameraLayout.infoHeight)
                         .position(layout.bottomInfo)
+                    printSwitch.position(layout.print)
+                    ForEach(Film.allCases.indices, id: \.self) { index in
+                        filmSwitch(Film.allCases[index]).position(layout.films[index])
+                    }
                     focalSwitch.position(layout.focalSwitch)
                     gridToggle.position(layout.grid)
                     albumButton.position(layout.album)
                     hdfButton.position(layout.hdf)
                     grainSlider.position(layout.grain)
                     shutter.position(layout.shutter)
+                    if let choosing {
+                        VersionPanel(film: choosing, current: model.shot.film == choosing ? model.shot.version(of: choosing) : nil) {
+                            model.select(version: $0, of: choosing)
+                            self.choosing = nil
+                        } close: {
+                            self.choosing = nil
+                        }
+                        .transition(.opacity)
+                    }
                     if let message = model.message {
                         MessagePanel(message: message) { model.message = nil }
                     }
@@ -43,6 +58,7 @@ struct CameraScreen: View {
                 .rotationEffect(.degrees(90))
                 .position(x: screen.size.width / 2, y: screen.size.height / 2)
                 .animation(.easeOut(duration: 0.3), value: model.isPreparing)
+                .animation(.easeOut(duration: 0.2), value: choosing)
             }
             .ignoresSafeArea()
         }
@@ -57,6 +73,36 @@ struct CameraScreen: View {
         .fullScreenCover(isPresented: $showsAlbum, onDismiss: { Task { await model.activate() } }) {
             AlbumView(model: model)
         }
+    }
+
+    private var printSwitch: some View {
+        SwitchRow(label: "인화지", isOn: model.shot.usesPrint, colors: (Accent.tail, Accent.head), knob: Color(white: 0.11),
+                  height: CameraLayout.switchHeight, toggle: { model.togglePrint() }) {
+            Text("인화지").font(.system(size: 12, weight: .medium)).padding(.leading, 14)
+        }
+        .disabled(model.status != .ready)
+    }
+
+    /// 이름을 누르면 버전을 고르고, 스위치로 켜고 끈다.
+    private func filmSwitch(_ film: Film) -> some View {
+        let version = "V\(model.shot.version(of: film) + 1)"
+        return SwitchRow(label: film.name, isOn: model.shot.film == film, colors: film.accents, toggle: { model.toggle(film) }) {
+            Button { choosing = film } label: {
+                HStack(spacing: 3) {
+                    Text(film.name).padding(.trailing, 3)
+                    Text(version).opacity(0.7)
+                    Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.7)
+                }
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .fixedSize()
+                .padding(.leading, 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(film.name) 버전 선택")
+            .accessibilityValue(version)
+        }
+        .disabled(model.status != .ready)
     }
 
     /// 하이라이트 확산 필터를 켜고 끈다. 촬영 화면에는 색만 입히므로 찍은 사진에서만 보인다.
@@ -260,6 +306,49 @@ private struct FocalSwitch: View {
     }
 }
 
+/// 이름과 스위치가 든 줄. 인화지와 필름마다 하나씩 쓴다.
+private struct SwitchRow<Name: View>: View {
+    let label: String
+    let isOn: Bool
+    let colors: (tail: Color, head: Color)
+    var knob = Color.white
+    var height = CameraLayout.keySize
+    let toggle: () -> Void
+    @ViewBuilder let name: Name
+
+    var body: some View {
+        HStack(spacing: 0) {
+            name
+                .foregroundStyle(.white.opacity(isOn ? 1 : 0.5))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            Button(action: toggle) {
+                Capsule()
+                    .fill(track)
+                    .frame(width: 36, height: 22)
+                    .overlay(alignment: isOn ? .trailing : .leading) {
+                        Circle()
+                            .fill(isOn ? knob : Color.white.opacity(0.65))
+                            .frame(width: 18, height: 18)
+                            .padding(2)
+                    }
+                    .frame(width: 54, height: height) // 누르는 자리는 스위치보다 넓다
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(label)
+            .accessibilityValue(isOn ? "켬" : "끔")
+        }
+        .frame(width: CameraLayout.filmWidth, height: height)
+        .background(.white.opacity(0.07), in: Capsule())
+        .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
+        .animation(.easeInOut(duration: 0.2), value: isOn)
+    }
+
+    private var track: AnyShapeStyle {
+        isOn ? AnyShapeStyle(LinearGradient(colors: [colors.tail, colors.head], startPoint: .leading, endPoint: .trailing))
+            : AnyShapeStyle(Color.white.opacity(0.18))
+    }
+}
+
 /// 옅은 테두리를 두른 작은 원 버튼 모양. 격자, 찍은 사진, HDF가 함께 쓴다.
 private struct RoundKey<Content: View>: View {
     @ViewBuilder let content: Content
@@ -388,6 +477,53 @@ private struct ThirdsGrid: Shape {
                 path.move(to: CGPoint(x: rect.minX, y: y))
                 path.addLine(to: CGPoint(x: rect.maxX, y: y))
             }
+        }
+    }
+}
+
+/// 필름의 버전을 고르는 창. 시스템 창은 세로로 떠서 가로 화면에서는 옆으로 눕기 때문에 직접 그린다.
+private struct VersionPanel: View {
+    let film: Film
+    /// 지금 입히는 버전. 이 필름이 꺼져 있으면 nil.
+    let current: Int?
+    let select: (Int) -> Void
+    let close: () -> Void
+    private static let fill = Color(white: 0.17)
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.47)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: close)
+            VStack(spacing: 8) {
+                VStack(spacing: 0) {
+                    Text("\(film.name) 버전")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .padding(12)
+                    LazyVGrid(columns: [GridItem(spacing: 0), GridItem(spacing: 0)], spacing: 0) {
+                        ForEach(0..<film.versionCount, id: \.self) { version in
+                            row(version == current ? "V\(version + 1) (사용 중)" : "V\(version + 1)") { select(version) }
+                        }
+                    }
+                }
+                .background(Self.fill, in: RoundedRectangle(cornerRadius: 14))
+                row("취소", action: close)
+                    .fontWeight(.semibold)
+                    .background(Self.fill, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .frame(width: 360)
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private func row(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
         }
     }
 }
