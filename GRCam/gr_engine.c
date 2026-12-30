@@ -435,3 +435,41 @@ void gr_run(const gr_job *job, int32_t pass, int32_t first, int32_t last) {
     default: break;
     }
 }
+
+// ---- 촬영 화면 ----
+
+enum { VIEW_STEPS = 4096 };
+// 아이폰 영상은 GR보다 색이 진하다. 같은 장면을 아이폰 15 프로와 GR IIIx로 찍은 두 쌍에서 쟀다.
+static const float VIEW_COLOR = 0.67f;
+
+struct gr_view {
+    float light[256];
+    uint8_t shown[VIEW_STEPS + 1]; // 빛의 양 → 화면의 값
+};
+
+float gr_light(uint8_t value) {
+    const double v = value / 255.0;
+    if (v <= 0.04045) return (float)(v / 12.92);
+    const double t = (v + 0.055) / 1.055, square = t * t; // t^2.4 = t² × (t²의 다섯제곱근)
+    double root = 1;
+    for (int i = 0; i < 24; i++) root = (4 * root + square / (root * root * root * root)) / 5;
+    return (float)(square * root);
+}
+
+gr_view *gr_view_create(float gain) {
+    gr_view *view = malloc(sizeof *view);
+    if (!view) return NULL;
+    for (int i = 0; i < 256; i++) view->light[i] = gr_light((uint8_t)i);
+    for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)(tone(expose((float)i / VIEW_STEPS, gain)) * 255 + 0.5f);
+    return view;
+}
+
+void gr_view_destroy(gr_view *view) { free(view); }
+
+void gr_view_run(const gr_view *view, uint8_t *pixels, int32_t width, int32_t first, int32_t last) {
+    uint8_t *p = pixels + (size_t)first * (size_t)width * 4;
+    for (size_t i = 0; i < (size_t)(last - first) * (size_t)width; i++, p += 4) {
+        const float rgb[3] = {view->light[p[0]], view->light[p[1]], view->light[p[2]]}, gray = luma(rgb);
+        for (int c = 0; c < 3; c++) p[c] = view->shown[(int32_t)(clamp01(gray + (rgb[c] - gray) * VIEW_COLOR) * VIEW_STEPS + 0.5f)];
+    }
+}

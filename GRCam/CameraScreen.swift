@@ -59,7 +59,7 @@ struct CameraScreen: View {
         }
     }
 
-    /// 하이라이트 확산 필터를 켜고 끈다. 프리뷰에는 색을 입히지 않아 찍은 사진에서만 보인다.
+    /// 하이라이트 확산 필터를 켜고 끈다. 촬영 화면에는 색만 입히므로 찍은 사진에서만 보인다.
     private var hdfButton: some View {
         Button { model.toggleHDF() } label: {
             RoundKey {

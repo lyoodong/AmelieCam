@@ -1,7 +1,7 @@
 import CoreImage
 import ImageIO
 
-/// 프리뷰는 카메라 그대로 보여 주고, 촬영한 RAW를 리코 GR의 색으로 현상해 인코딩한다.
+/// 촬영 화면에 리코 GR의 색을 입혀 보여 주고, 촬영한 RAW를 같은 색으로 현상해 인코딩한다.
 /// Core Image는 RAW 풀기·축소·인코딩에만 쓰고 색과 HDF는 GREngine이 계산한다.
 final class PhotoDeveloper: @unchecked Sendable {
     struct Preview {
@@ -17,6 +17,7 @@ final class PhotoDeveloper: @unchecked Sendable {
     private static let blurStrength: Float = 1
 
     private let lensBlur = LensBlur()
+    private let viewTone = ViewTone()
     private let context = CIContext(options: [
         .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!,
         .cacheIntermediates: false
@@ -25,13 +26,18 @@ final class PhotoDeveloper: @unchecked Sendable {
     /// 거리 모델이 준비되거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다. 준비됐으면 true.
     func whenPrepared(_ action: @escaping @MainActor @Sendable (Bool) -> Void) { lensBlur.whenPrepared(action) }
 
-    /// 필터 없이 카메라 화면 그대로, 저장 사진과 같은 구도로 잘라 보여 준다. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
+    /// 지금 촬영 화면의 빛의 양.
+    var viewLight: Float? { viewTone.light }
+
+    /// 저장 사진과 같은 구도로 자르고 색을 입힌다. HDF와 입자, 배경 흐림은 찍은 뒤에만 입힌다. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
     func preview(_ image: CIImage, equivalent: CGFloat, focal: FocalLength, samplesBackdrop: Bool) -> Preview? {
         let area = Frame.area(in: image.extent, equivalent: equivalent, focal: focal)
         let scale = min(1, Self.previewLongEdge / max(area.width, area.height))
         var shown = Pixels(width: max(1, Int((area.width * scale).rounded())), height: max(1, Int((area.height * scale).rounded())))
         render(image.cropped(to: area), width: shown.width, height: shown.height, into: &shown.data,
                pixelBytes: 4, format: .RGBA8, colorSpace: Pixels.colorSpace)
+        if samplesBackdrop { viewTone.measure(shown) }
+        viewTone.apply(to: &shown)
         guard let result = shown.makeImage() else { return nil }
         return Preview(image: result, visibleCrop: Self.share(of: area, in: image.extent),
                        backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
@@ -49,6 +55,7 @@ final class PhotoDeveloper: @unchecked Sendable {
         render(upright, width: source.width, height: source.height, into: &source.data,
                pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
         let levels = source.levels
+        if isRAW, let seen = shot.viewLight { viewTone.learn(view: seen, photo: input.gain * levels.middle) }
 
         var isBlurred = false
         if let blurred = lensBlur.apply(
@@ -73,13 +80,14 @@ final class PhotoDeveloper: @unchecked Sendable {
             exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = shot.focal.rawValue // 잘라서 맞춘 화각
             // 임시: 찍은 사진을 보고 값을 정하려고 그때의 설정과 센서 값, 단계마다 걸린 시간을 남긴다.
             // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
+            // view는 찍는 순간 촬영 화면의 빛의 양의 중간값이다.
             // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
             let model = lensBlur.status
             let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f mid %.3f high %.3f model %.1f cpu %d ",
+                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f mid %.3f high %.3f view %.3f model %.1f cpu %d ",
                 info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int(Self.blurStrength * 100) : 0, Double(shot.grain) / 10,
-                input.baseline, input.gain, levels.middle, levels.high, seconds, usesCPU ? 1 : 0) + DevelopStep.timings
+                input.baseline, input.gain, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0) + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

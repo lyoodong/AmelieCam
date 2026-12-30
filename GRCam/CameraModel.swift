@@ -63,7 +63,7 @@ final class CameraModel: ObservableObject {
         self.previewFocal = previewFocal
         let backdrop = self.backdrop
 
-        // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다. 색은 촬영한 사진에만 입힌다.
+        // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
         var lastSample = 0.0
         service.onFrame = { [weak self, weak preview, weak backdrop] image, equivalent in
             let now = ProcessInfo.processInfo.systemUptime
@@ -124,6 +124,8 @@ final class CameraModel: ObservableObject {
         isBusy = true
         if developing == 0 { DevelopStep.enter(.capture) }
         developing += 1
+        var shot = self.shot
+        shot.viewLight = developer.viewLight
         service.capture(shot, rotationAngle: captureAngle, uprightTurns: uprightTurns)
         reportIfStuck()
     }

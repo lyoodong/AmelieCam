@@ -26,4 +26,13 @@ void gr_run(const gr_job *job, int32_t pass, int32_t first, int32_t last);
 // HDF와 선명도 보정 없이 색만 입힌다. 거리와 물체를 찾는 데 쓰는 그림을 만든다.
 void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last);
 
+// 촬영 화면용. 아이폰이 이미 처리한 영상(RGBA8 sRGB)을 GR의 색에 가깝게 바꾼다. gain은 빛의 양에 곱하는 값이다.
+typedef struct gr_view gr_view;
+gr_view *gr_view_create(float gain);
+void gr_view_destroy(gr_view *view);
+void gr_view_run(const gr_view *view, uint8_t *pixels, int32_t width, int32_t first, int32_t last);
+
+// 화면의 값(sRGB 0~255) → 빛의 양(0~1)
+float gr_light(uint8_t value);
+
 #endif

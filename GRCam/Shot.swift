@@ -10,6 +10,8 @@ struct ShotSettings {
     static let grainRange = 0...10
     /// 눌러서 초점을 맞춘 곳. 카메라 화면 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
     var focus: CGPoint?
+    /// 셔터를 누를 때 촬영 화면의 빛의 양. 저장한 사진과 견줘 화면의 밝기를 맞춘다.
+    var viewLight: Float?
 }
 
 /// 35mm 필름으로 환산한 화각. GR III는 28mm, GR IIIx는 40mm다.
