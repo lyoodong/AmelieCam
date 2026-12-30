@@ -17,6 +17,20 @@ struct CaptureInfo {
     var diopters: Float = 0
     /// 셔터를 누르고 초점이 잡힐 때까지 기다린 시간(초).
     var focusWait = 0.0
+    /// 렌즈에 얼룩이 있으면 1, 없으면 0, 아이폰이 아직 모르거나 알려 주지 않으면 -1.
+    var smudge = -1
+}
+
+extension AVCaptureDevice {
+    /// 렌즈에 얼룩이 있는지. 아직 모르거나 iOS 26보다 낮으면 nil.
+    var isLensSmudged: Bool? {
+        guard #available(iOS 26.0, *) else { return nil }
+        switch cameraLensSmudgeDetectionStatus {
+        case .smudged: return true
+        case .smudgeNotDetected: return false
+        default: return nil
+        }
+    }
 }
 
 /// AVCaptureSession 담당. 세션 관련 작업은 모두 sessionQueue에서 수행한다.
@@ -108,6 +122,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
             lockFocus(of: device)
             pending.lensPosition = device.lensPosition
             pending.diopters = Self.diopters(of: device)
+            pending.smudge = device.isLensSmudged.map { $0 ? 1 : 0 } ?? -1
         }
         isDelivered = false
 
@@ -182,12 +197,16 @@ final class CaptureService: NSObject, @unchecked Sendable {
         applyDefaults(to: device)
     }
 
-    /// 하이라이트 보호용 -0.3EV와 카메라의 환산 화각.
+    /// 하이라이트 보호용 -0.3EV, 렌즈 얼룩 찾기, 카메라의 환산 화각.
     /// 카메라 줌을 쓰면 RAW를 찍을 때 앱이 종료되므로, 화각은 받은 이미지를 잘라서 맞춘다.
     private func applyDefaults(to device: AVCaptureDevice) {
         if (try? device.lockForConfiguration()) != nil {
             let bias = min(max(-0.3, device.minExposureTargetBias), device.maxExposureTargetBias)
             device.setExposureTargetBias(bias, completionHandler: nil)
+            // 켜는 데 오래 걸려서 카메라를 시작하기 전에 켠다. 1분마다 한 번 확인한다.
+            if #available(iOS 26.0, *), device.activeFormat.isCameraLensSmudgeDetectionSupported {
+                device.setCameraLensSmudgeDetectionEnabled(true, detectionInterval: CMTime(value: 60, timescale: 1))
+            }
             device.unlockForConfiguration()
         }
         // 긴 변의 화각을 필름 긴 변 36mm(절반 18mm)에 견준다.

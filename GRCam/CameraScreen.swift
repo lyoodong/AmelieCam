@@ -175,6 +175,20 @@ struct CameraScreen: View {
                     .transition(.opacity)
                 }
             }
+            .overlay(alignment: .top) {
+                if model.showsSmudge {
+                    Text("렌즈를 닦아 주세요")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .padding(.top, 12)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.3), value: model.showsSmudge)
             .frame(width: layout.photo.width, height: layout.photo.height)
             .background(.black) // 찍는 순간 배경색이 비치지 않게
             .clipShape(RoundedRectangle(cornerRadius: 2))

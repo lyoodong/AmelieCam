@@ -20,6 +20,9 @@ final class CameraModel: ObservableObject {
     /// 이 앱으로 찍은 사진. 최신순.
     @Published private(set) var photos = PhotoStore.all()
     @Published var message: String?
+    /// 렌즈를 닦으라는 알림을 띄우는 동안 true.
+    @Published private(set) var showsSmudge = false
+    private var isSmudged = false
 
     private static let focalKey = "focalLength"
     private static let hdfKey = "usesHDF"
@@ -244,7 +247,21 @@ final class CameraModel: ObservableObject {
 
     /// 배경색을 뽑을 때마다 촬영 정보도 새로 읽는다. 카메라가 쉬는 동안에는 읽지 않는다.
     private func updateInfo() {
-        if let device { info.update(from: device) }
+        guard let device else { return }
+        info.update(from: device)
+        checkLens(of: device)
+    }
+
+    /// 렌즈에 얼룩이 생기면 한 번만 잠깐 알린다. 닦은 뒤에 또 묻으면 다시 알린다.
+    private func checkLens(of device: AVCaptureDevice) {
+        guard let found = device.isLensSmudged, found != isSmudged else { return }
+        isSmudged = found
+        showsSmudge = found
+        guard found else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            showsSmudge = false
+        }
     }
 
     private func rotationChanged(_ angle: CGFloat) {
