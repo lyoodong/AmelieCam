@@ -84,9 +84,10 @@ final class CaptureService: NSObject, @unchecked Sendable {
     }
 
     /// 렌즈 위치로 초점 거리를 어림한다. 렌즈는 거리의 역수에 비례해 움직인다.
-    /// 무한히 먼 곳의 위치는 애플이 알려 주지 않아 아이폰 13 프로 맥스에서 알려진 값을 쓴다. 기종마다 조금 다를 수 있다.
+    /// 무한히 먼 곳의 위치는 애플이 알려 주지 않아 아이폰 15 프로로 찍은 먼 풍경 4장(0.757~0.776)에 맞췄다. 기종마다 조금 다를 수 있다.
+    /// 실제보다 높으면 먼 곳을 몇 미터 앞으로 잘못 보고 앞을 지나치게 흐리므로, 확실하지 않으면 낮은 쪽이 안전하다.
     private static func diopters(of device: AVCaptureDevice) -> Float {
-        let infinity: Float = 0.81
+        let infinity: Float = 0.775
         let closest = device.minimumFocusDistance > 0 ? Float(device.minimumFocusDistance) / 1000 : 0.2
         return max(0, 1 - device.lensPosition / infinity) / closest
     }
