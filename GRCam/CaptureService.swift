@@ -15,6 +15,8 @@ struct CaptureInfo {
     var lensPosition: Float = 0
     /// 렌즈가 초점을 맞춘 거리(m)의 역수. 멀수록 0에 가깝다.
     var diopters: Float = 0
+    /// 셔터를 누르고 초점이 잡힐 때까지 기다린 시간(초).
+    var focusWait = 0.0
 }
 
 /// AVCaptureSession 담당. 세션 관련 작업은 모두 sessionQueue에서 수행한다.
@@ -38,11 +40,27 @@ final class CaptureService: NSObject, @unchecked Sendable {
     /// 이번 촬영의 결과를 넘겼으면 true.
     private var isDelivered = false
 
+    /// 렌즈가 보는 영역의 폭. 카메라 화면 전체에 대한 비율이다. 기본값(약 0.18)은 넓어서 옆의 다른 물체를 잡는다.
+    private static let focusWidth: CGFloat = 0.08
+    /// 셔터를 누른 뒤 초점이 잡히기를 기다리는 가장 긴 시간(초). 어두워서 못 잡아도 그 뒤에는 찍는다.
+    private static let focusPatience = 1.0
+    /// 렌즈에 새 초점을 맡긴 뒤 움직이기 시작할 때까지의 여유(초).
+    private static let focusDelay = 0.3
+    private var focusPoint = CGPoint(x: 0.5, y: 0.5)
+    /// 렌즈에 마지막으로 초점을 맡긴 때.
+    private var focusedAt = DispatchTime.now()
+    /// 셔터를 누른 뒤부터 촬영이 끝날 때까지 true. 그동안 들어온 초점 요청은 끝난 뒤에 처리한다.
+    private var isCapturing = false
+    private var postponedFocus: (() -> Void)?
+
     func start(completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
         sessionQueue.async { [self] in
             do {
                 if input == nil { try configure() }
-                if !session.isRunning { session.startRunning() }
+                if !session.isRunning {
+                    session.startRunning()
+                    startFocus(of: input!.device)
+                }
                 completion(.success(input!.device))
             } catch {
                 completion(.failure(error))
@@ -58,29 +76,48 @@ final class CaptureService: NSObject, @unchecked Sendable {
 
     func capture(_ shot: ShotSettings, rotationAngle: CGFloat, uprightTurns: Int) {
         sessionQueue.async { [self] in
-            guard session.isRunning, let connection = photoOutput.connection(with: .video), connection.isActive else {
-                onPhoto?(.failure(CaptureError.cameraUnavailable), CaptureInfo(shot: shot))
-                onCaptureFinished?()
-                return
+            isCapturing = true
+            let pressed = DispatchTime.now()
+            whenFocused(by: pressed + Self.focusPatience) { [self] in
+                let waited = Double(DispatchTime.now().uptimeNanoseconds - pressed.uptimeNanoseconds) / 1e9
+                take(CaptureInfo(shot: shot, angle: rotationAngle, uprightTurns: uprightTurns, equivalent: equivalent, focusWait: waited))
             }
-            if connection.isVideoRotationAngleSupported(rotationAngle) {
-                connection.videoRotationAngle = rotationAngle
-            }
-            pending = CaptureInfo(shot: shot, angle: rotationAngle, uprightTurns: uprightTurns, equivalent: equivalent)
-            if let device = input?.device {
-                pending.lensPosition = device.lensPosition
-                pending.diopters = Self.diopters(of: device)
-            }
-            isDelivered = false
-
-            let settings = makeSettings()
-            settings.photoQualityPrioritization = .speed // 다중 프레임 합성·강한 샤프닝 최소화
-            settings.flashMode = .off
-            if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
-                settings.isShutterSoundSuppressionEnabled = true // 지원하지 않는 기기에서 켜면 앱이 종료된다
-            }
-            photoOutput.capturePhoto(with: settings, delegate: self)
         }
+    }
+
+    /// 카메라의 반셔터처럼, 렌즈가 멈추면 이어서 부른다. `deadline`이 지나면 멈추지 않았어도 부른다.
+    private func whenFocused(by deadline: DispatchTime, then action: @escaping () -> Void) {
+        let now = DispatchTime.now()
+        guard session.isRunning, let device = input?.device, now < deadline,
+              device.isAdjustingFocus || now < focusedAt + Self.focusDelay else { return action() }
+        sessionQueue.asyncAfter(deadline: now + 0.02) { [self] in whenFocused(by: deadline, then: action) }
+    }
+
+    private func take(_ info: CaptureInfo) {
+        guard session.isRunning, let connection = photoOutput.connection(with: .video), connection.isActive else {
+            isCapturing = false
+            onPhoto?(.failure(CaptureError.cameraUnavailable), info)
+            onCaptureFinished?()
+            return
+        }
+        if connection.isVideoRotationAngleSupported(info.angle) {
+            connection.videoRotationAngle = info.angle
+        }
+        pending = info
+        if let device = input?.device {
+            lockFocus(of: device)
+            pending.lensPosition = device.lensPosition
+            pending.diopters = Self.diopters(of: device)
+        }
+        isDelivered = false
+
+        let settings = makeSettings()
+        settings.photoQualityPrioritization = .speed // 다중 프레임 합성·강한 샤프닝 최소화
+        settings.flashMode = .off
+        if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
+            settings.isShutterSoundSuppressionEnabled = true // 지원하지 않는 기기에서 켜면 앱이 종료된다
+        }
+        photoOutput.capturePhoto(with: settings, delegate: self)
     }
 
     /// 렌즈 위치로 초점 거리를 어림한다. 렌즈는 거리의 역수에 비례해 움직인다.
@@ -107,8 +144,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     /// `point`는 가로 프리뷰 이미지 기준 0~1 좌표(좌상단 원점). 센서 좌표와 같다.
     func focus(at point: CGPoint) {
         sessionQueue.async { [self] in
-            guard let device = input?.device else { return }
-            setPointOfInterest(point, on: device, monitorChanges: true)
+            setPointOfInterest(point, monitorChanges: true)
         }
     }
 
@@ -160,13 +196,15 @@ final class CaptureService: NSObject, @unchecked Sendable {
         equivalent = 18 / tan(halfFOV)
     }
 
-    private func setPointOfInterest(_ point: CGPoint, on device: AVCaptureDevice, monitorChanges: Bool) {
-        guard (try? device.lockForConfiguration()) != nil else { return }
-        defer { device.unlockForConfiguration() }
-        if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.continuousAutoFocus) {
-            device.focusPointOfInterest = point
-            device.focusMode = .continuousAutoFocus
+    private func setPointOfInterest(_ point: CGPoint, monitorChanges: Bool) {
+        guard !isCapturing else {
+            postponedFocus = { [self] in setPointOfInterest(point, monitorChanges: monitorChanges) }
+            return
         }
+        guard let device = input?.device, (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+        focusPoint = point
+        aim(device)
         if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
             device.exposurePointOfInterest = point
             device.exposureMode = .continuousAutoExposure
@@ -174,11 +212,61 @@ final class CaptureService: NSObject, @unchecked Sendable {
         device.isSubjectAreaChangeMonitoringEnabled = monitorChanges
     }
 
+    // MARK: - 렌즈. 카메라처럼 작은 한 점에 맞추고, 셔터를 누르면 고정한다.
+
+    /// 누르지 않았을 때 렌즈가 사진 한가운데를 보게 한다. 카메라가 새로 켜질 때마다 부른다.
+    /// 아이폰은 얼굴을 먼저 찾는데, 잘라 낸 바깥의 얼굴도 잡아서 사진 속 어디에도 초점이 맞지 않게 된다. 그래서 끈다.
+    private func startFocus(of device: AVCaptureDevice) {
+        isCapturing = false
+        postponedFocus = nil
+        focusPoint = CGPoint(x: 0.5, y: 0.5)
+        guard device.isFocusModeSupported(.continuousAutoFocus), (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+        device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
+        device.isFaceDrivenAutoFocusEnabled = false
+        aim(device)
+    }
+
+    /// 렌즈가 `focusPoint`를 계속 따라가게 한다. `device`를 잠근 채 부른다.
+    private func aim(_ device: AVCaptureDevice) {
+        guard device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.continuousAutoFocus) else { return }
+        if #available(iOS 26.0, *), device.isFocusRectOfInterestSupported {
+            let least = device.minFocusRectOfInterestSize // 이보다 작으면 앱이 종료된다
+            let width = max(Self.focusWidth, least.width), height = max(Self.focusWidth * 4 / 3, least.height)
+            device.focusRectOfInterest = CGRect(x: min(max(focusPoint.x - width / 2, 0), 1 - width),
+                                                y: min(max(focusPoint.y - height / 2, 0), 1 - height), width: width, height: height)
+        } else {
+            device.focusPointOfInterest = focusPoint
+        }
+        device.focusMode = .continuousAutoFocus // 다시 넣어야 위의 값이 적용된다
+        focusedAt = .now()
+    }
+
+    /// 찍는 동안 렌즈가 움직이지 않게 한다. 흐림을 계산할 때 쓰는 렌즈 위치도 찍힌 사진과 같아진다.
+    private func lockFocus(of device: AVCaptureDevice) {
+        guard device.isFocusModeSupported(.locked), (try? device.lockForConfiguration()) != nil else { return }
+        device.focusMode = .locked
+        device.unlockForConfiguration()
+    }
+
+    /// 촬영이 끝나면 고정을 풀고, 그동안 미룬 초점 요청을 처리한다.
+    private func unlockFocus() {
+        isCapturing = false
+        if let postponedFocus {
+            self.postponedFocus = nil
+            return postponedFocus()
+        }
+        guard let device = input?.device, device.isFocusModeSupported(.continuousAutoFocus),
+              (try? device.lockForConfiguration()) != nil else { return }
+        device.focusMode = .continuousAutoFocus
+        device.unlockForConfiguration()
+        focusedAt = .now()
+    }
+
     /// 구도가 크게 바뀌면 탭한 초점을 풀고 중앙으로 되돌린다.
     func resetFocus() {
         sessionQueue.async { [self] in
-            guard let device = input?.device else { return }
-            setPointOfInterest(CGPoint(x: 0.5, y: 0.5), on: device, monitorChanges: false)
+            setPointOfInterest(CGPoint(x: 0.5, y: 0.5), monitorChanges: false)
         }
     }
 }
@@ -225,6 +313,7 @@ extension CaptureService: AVCapturePhotoCaptureDelegate {
             isDelivered = true
             onPhoto?(.failure(error ?? CaptureError.cameraUnavailable), pending)
         }
+        sessionQueue.async { [self] in unlockFocus() }
         onCaptureFinished?()
     }
 }

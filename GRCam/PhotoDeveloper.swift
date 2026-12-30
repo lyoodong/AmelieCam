@@ -13,8 +13,6 @@ final class PhotoDeveloper: @unchecked Sendable {
     }
 
     private static let previewLongEdge: CGFloat = 1440
-    /// 배경 흐림의 세기. 1은 35mm f/1.0 렌즈이고, 실제 GR IIIx(f/2.8)는 0.3 정도다.
-    private static let blurStrength: Float = 1
 
     private let lensBlur = LensBlur()
     private let viewTone = ViewTone()
@@ -60,10 +58,10 @@ final class PhotoDeveloper: @unchecked Sendable {
         let levels = source.levels
         if isRAW, let seen = shot.viewLight { viewTone.learn(view: seen, photo: input.gain * levels.middle) }
 
+        let focus = Self.focus(of: info, area: Self.share(of: area, in: extent))
         var isBlurred = false
         if let blurred = lensBlur.apply(
-            to: source, gain: input.gain, focus: Self.focus(of: info, area: Self.share(of: area, in: extent)),
-            diopters: info.diopters, focal: shot.focal, strength: Self.blurStrength) {
+            to: source, gain: input.gain, focus: focus, diopters: info.diopters, strength: shot.focal.blur) {
             source = blurred
             isBlurred = true
         }
@@ -85,15 +83,18 @@ final class PhotoDeveloper: @unchecked Sendable {
             // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
             // view는 찍는 순간 촬영 화면의 빛의 양의 중간값이다.
             // look은 필름과 버전이고 끄면 none, print는 인화지 효과다.
+            // focus는 선명하게 남긴 곳(사진 안의 0~1 좌표), tap은 눌러서 정했는지다. 렌즈가 본 곳은 EXIF의 SubjectArea에 있다.
+            // af는 초점이 잡힐 때까지 기다린 시간(초)이고, 1이 넘으면 잡지 못하고 찍은 것이다.
             // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
             let model = lensBlur.status
             let look = shot.film.map { "\($0.rawValue)\(shot.version(of: $0) + 1)" } ?? "none"
             let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
             exif[kCGImagePropertyExifUserComment as String] = String(
                 format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f mid %.3f high %.3f view %.3f model %.1f cpu %d ",
-                info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int(Self.blurStrength * 100) : 0, Double(shot.grain) / 10,
+                info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int((shot.focal.blur * 100).rounded()) : 0, Double(shot.grain) / 10,
                 input.baseline, input.gain * input.brightness, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0)
-                + "look \(look) print \(shot.usesPrint ? 1 : 0) " + DevelopStep.timings
+                + "look \(look) print \(shot.usesPrint ? 1 : 0) "
+                + String(format: "focus %.2f %.2f tap %d af %.2f ", focus.x, focus.y, shot.focus == nil ? 0 : 1, info.focusWait) + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil
@@ -120,9 +121,9 @@ final class PhotoDeveloper: @unchecked Sendable {
                width: area.width / extent.width, height: area.height / extent.height)
     }
 
-    /// 눌러서 초점을 맞춘 곳을, 잘라서 세운 사진의 좌표로 바꾼다.
-    private static func focus(of info: CaptureInfo, area: CGRect) -> CGPoint? {
-        guard let point = info.shot.focus else { return nil }
+    /// 렌즈가 초점을 맞춘 곳을, 잘라서 세운 사진의 좌표로 바꾼다. 누르지 않았으면 렌즈도 한가운데를 본다.
+    private static func focus(of info: CaptureInfo, area: CGRect) -> CGPoint {
+        let point = info.shot.focus ?? CGPoint(x: 0.5, y: 0.5)
         let turned = info.angle == 180 ? CGPoint(x: 1 - point.x, y: 1 - point.y) : point
         var result = CGPoint(x: (turned.x - area.minX) / area.width, y: (turned.y - area.minY) / area.height)
         for _ in 0..<info.uprightTurns { result = CGPoint(x: 1 - result.y, y: result.x) }

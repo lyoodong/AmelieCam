@@ -28,6 +28,9 @@ enum FocalLength: Int, CaseIterable, Identifiable {
     case mm40 = 40
 
     var id: Self { self }
+
+    /// 이 화각의 GR 렌즈(f/2.8)가 배경을 흐리는 정도. 1이면 35mm f/1.0 렌즈다.
+    var blur: Float { self == .mm28 ? 0.15 : 0.31 }
 }
 
 /// 가로 4:3, 세워 찍으면 3:4다. 센서와 같은 비율이라 GR의 3:2보다 위아래가 더 담긴다.

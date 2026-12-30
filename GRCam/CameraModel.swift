@@ -123,6 +123,7 @@ final class CameraModel: ObservableObject {
 
     func deactivate() {
         isActive = false
+        shot.focus = nil // 다시 켜지면 렌즈도 한가운데부터 본다
         service.stop()
     }
 
@@ -150,6 +151,11 @@ final class CameraModel: ObservableObject {
     }
 
     func select(_ focal: FocalLength) {
+        // 28mm에서 누른 곳이 40mm 사진의 바깥일 수 있다.
+        if shot.focus != nil {
+            service.resetFocus()
+            shot.focus = nil
+        }
         shot.focal = focal
         previewFocal.set(focal)
         UserDefaults.standard.set(focal.rawValue, forKey: Self.focalKey)

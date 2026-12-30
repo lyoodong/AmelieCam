@@ -75,20 +75,17 @@ final class LensBlur: @unchecked Sendable {
         return true
     }
 
-    /// 똑바로 세운 사진의 초점 밖을 흐린다. `focus`는 눌러서 초점을 맞춘 곳(0~1, 좌상단 원점),
+    /// 똑바로 세운 사진의 초점 밖을 흐린다. `focus`는 렌즈가 초점을 맞춘 곳(0~1, 좌상단 원점),
     /// `diopters`는 렌즈가 초점을 맞춘 거리(m)의 역수, `strength`는 흐림의 세기(1이면 35mm f/1.0). 거리를 추정하지 못하면 nil.
-    func apply(to source: LinearPixels, gain: Float, focus: CGPoint?, diopters: Float, focal: FocalLength,
-               strength: Float) -> LinearPixels? {
+    func apply(to source: LinearPixels, gain: Float, focus: CGPoint, diopters: Float, strength: Float) -> LinearPixels? {
         DevelopStep.enter(.depth)
         // 거리와 물체는 사람이 보는 것과 같은 밝기의 그림에서 찾는다.
         let shown = GREngine.proxy(of: source, gain: gain)
         guard let depth = estimateDepth(of: shown) else { return nil }
         DevelopStep.enter(.subject)
         let vision = shown.makeImage().map { VNImageRequestHandler(cgImage: $0, options: [:]) }
-        let faces = focus == nil ? vision.map(findFaces) ?? [] : []
-        let points = focusPoints(tapped: focus, faces: faces)
-        let distance = Self.diopters(of: faces, in: shown, focal: focal) ?? diopters
-        let subject = vision.flatMap { findSubject(at: points, vision: $0) }
+        let point = lb_point(x: Float(focus.x), y: Float(focus.y))
+        let subject = vision.flatMap { findSubject(at: point, vision: $0) }
         DevelopStep.enter(.blur)
         var result = LinearPixels(width: source.width, height: source.height)
         // C가 흐림을 다 계산할 때까지 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
@@ -97,7 +94,7 @@ final class LensBlur: @unchecked Sendable {
                 result.data.withUnsafeMutableBytes { output -> Bool in
                     guard let job = lb_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
                                               depth.values, Int32(depth.width), Int32(depth.height),
-                                              points, Int32(points.count), distance, strength,
+                                              [point], 1, diopters, strength,
                                               subject == nil ? nil : mask.baseAddress,
                                               Int32(subject?.width ?? 0), Int32(subject?.height ?? 0),
                                               output.bindMemory(to: UInt16.self).baseAddress) else { return false }
@@ -166,31 +163,6 @@ final class LensBlur: @unchecked Sendable {
         return buffer
     }
 
-    // MARK: - 초점
-
-    /// 얼굴들의 자리(0~1, 좌하단 원점). 멀리 지나가는 사람은 뺀다.
-    private func findFaces(vision: VNImageRequestHandler) -> [CGRect] {
-        let request = VNDetectFaceRectanglesRequest()
-        try? vision.perform([request])
-        let faces = (request.results ?? []).map(\.boundingBox)
-        let largest = faces.map(\.height).max() ?? 0
-        return faces.filter { $0.height > 0.04 && $0.height > largest * 0.4 }
-    }
-
-    /// 누른 곳이 있으면 그곳, 없으면 얼굴 모두, 얼굴도 없으면 한가운데.
-    private func focusPoints(tapped: CGPoint?, faces: [CGRect]) -> [lb_point] {
-        if let tapped { return [lb_point(x: Float(tapped.x), y: Float(tapped.y))] }
-        if faces.isEmpty { return [lb_point(x: 0.5, y: 0.5)] }
-        return faces.map { lb_point(x: Float($0.midX), y: Float(1 - $0.midY)) }
-    }
-
-    /// 얼굴의 크기는 비슷하므로(약 20cm) 가장 큰 얼굴로 거리를 안다. 렌즈 위치보다 정확하다.
-    private static func diopters(of faces: [CGRect], in source: Pixels, focal: FocalLength) -> Float? {
-        guard let largest = faces.map(\.height).max() else { return nil }
-        let share = Float(largest) * Float(source.height) / Float(max(source.width, source.height))
-        return share * (36 / Float(focal.rawValue)) / 0.2 // 40mm 화각의 긴 변은 1m 앞에서 36/40m다
-    }
-
     // MARK: - 물체
 
     private struct Subject {
@@ -200,13 +172,12 @@ final class LensBlur: @unchecked Sendable {
         let values: [UInt8]
     }
 
-    /// 초점이 놓인 물체들을 사진에서 따낸다. 비스듬한 물체도 통째로 선명하게 두기 위해서다. 없으면 nil.
-    private func findSubject(at points: [lb_point], vision: VNImageRequestHandler) -> Subject? {
+    /// 초점이 놓인 물체를 사진에서 따낸다. 비스듬한 물체도 통째로 선명하게 두기 위해서다. 없으면 nil.
+    private func findSubject(at point: lb_point, vision: VNImageRequestHandler) -> Subject? {
         let request = VNGenerateForegroundInstanceMaskRequest()
-        guard (try? vision.perform([request])) != nil, let found = request.results?.first else { return nil }
-        let instances = Self.instances(at: points, in: found.instanceMask)
-        guard !instances.isEmpty,
-              let mask = try? found.generateScaledMaskForImage(forInstances: instances, from: vision),
+        guard (try? vision.perform([request])) != nil, let found = request.results?.first,
+              let instance = Self.instance(at: point, in: found.instanceMask),
+              let mask = try? found.generateScaledMaskForImage(forInstances: [instance], from: vision),
               CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent32Float else { return nil }
 
         CVPixelBufferLockBaseAddress(mask, .readOnly)
@@ -224,28 +195,25 @@ final class LensBlur: @unchecked Sendable {
         return Subject(width: width, height: height, values: values)
     }
 
-    /// 초점 둘레에서 가장 넓은 물체의 번호. 초점이 가장자리에 걸칠 수 있어 둘레의 1/4만 차지해도 고른다.
-    private static func instances(at points: [lb_point], in labels: CVPixelBuffer) -> IndexSet {
-        var result = IndexSet()
-        guard CVPixelBufferGetPixelFormatType(labels) == kCVPixelFormatType_OneComponent8 else { return result }
+    /// 초점 둘레에서 가장 넓은 물체의 번호. 초점이 가장자리에 걸칠 수 있어 둘레의 1/4만 차지해도 고른다. 없으면 nil.
+    private static func instance(at point: lb_point, in labels: CVPixelBuffer) -> Int? {
+        guard CVPixelBufferGetPixelFormatType(labels) == kCVPixelFormatType_OneComponent8 else { return nil }
         CVPixelBufferLockBaseAddress(labels, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(labels, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(labels) else { return result }
+        guard let base = CVPixelBufferGetBaseAddress(labels) else { return nil }
         let width = CVPixelBufferGetWidth(labels), height = CVPixelBufferGetHeight(labels)
         let rowBytes = CVPixelBufferGetBytesPerRow(labels), radius = max(1, max(width, height) / 50)
-        for point in points {
-            let centerX = Int(max(0, min(1, point.x)) * Float(width - 1)), centerY = Int(max(0, min(1, point.y)) * Float(height - 1))
-            var counts = [Int](repeating: 0, count: 256), total = 0
-            for y in max(0, centerY - radius)...min(height - 1, centerY + radius) {
-                let row = (base + y * rowBytes).assumingMemoryBound(to: UInt8.self)
-                for x in max(0, centerX - radius)...min(width - 1, centerX + radius) {
-                    counts[Int(row[x])] += 1
-                    total += 1
-                }
+        let centerX = Int(max(0, min(1, point.x)) * Float(width - 1)), centerY = Int(max(0, min(1, point.y)) * Float(height - 1))
+        var counts = [Int](repeating: 0, count: 256), total = 0
+        for y in max(0, centerY - radius)...min(height - 1, centerY + radius) {
+            let row = (base + y * rowBytes).assumingMemoryBound(to: UInt8.self)
+            for x in max(0, centerX - radius)...min(width - 1, centerX + radius) {
+                counts[Int(row[x])] += 1
+                total += 1
             }
-            // 0은 배경이다
-            if let widest = (1..<256).max(by: { counts[$0] < counts[$1] }), counts[widest] * 4 >= total { result.insert(widest) }
         }
-        return result
+        // 0은 배경이다
+        guard let widest = (1..<256).max(by: { counts[$0] < counts[$1] }), counts[widest] * 4 >= total else { return nil }
+        return widest
     }
 }

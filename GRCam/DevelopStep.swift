@@ -6,7 +6,7 @@ enum DevelopStep: String, CaseIterable {
     case capture = "촬영"
     case raw = "RAW 현상"
     case depth = "거리 추정"
-    case subject = "얼굴과 물체 찾기"
+    case subject = "물체 찾기"
     case blur = "배경 흐림"
     case look = "색과 HDF"
     case encode = "사진 파일 만들기"
