@@ -8,7 +8,7 @@
 ## 사진이 만들어지는 순서
 
 1. **RAW 풀기** `LinearPhoto.swift`: 아이폰의 톤 보정, 윤곽 강조, 어두운 곳 밝히기를 모두 끄고 빛의 양 그대로 편다. RAW에 적힌 기준 노출로 GR과 밝기를 맞추고, 아이폰이 더 밝게 찍는 만큼 0.6배로 낮춘다(`rawBrightness`).
-2. **배경 흐림** `LensBlur.swift`, `lens_blur.c`: Depth Anything V2로 거리를 추정해 초점 밖을 흐린다. 세기는 35mm f/1.0과 같게 고정했다(`PhotoDeveloper.swift`의 `blurStrength` 1). 실제 GR IIIx(f/2.8)는 0.3쯤이다.
+2. **배경 흐림** `LensBlur.swift`, `lens_blur.c`: Depth Anything V2로 거리를 추정해 초점 밖을 흐린다. 렌즈와 흐림이 같은 초점을 쓴다: 누른 곳, 누르지 않았으면 사진 한가운데. 셔터를 누르면 카메라의 반셔터처럼 초점이 잡힐 때까지(최대 1초) 기다렸다가 렌즈를 고정하고 찍는다(`CaptureService.swift`). 세기는 같은 화각의 GR 렌즈(f/2.8)와 같다: 40mm 0.31, 28mm 0.15, 35mm f/1.0이면 1(`Shot.swift`의 `blur`).
 3. **HDF** `gr_engine.c`: 색을 입히기 전, 빛의 단계에서 일부를 둘레로 번지게 한다.
 4. **색, 선명도, 입자** `gr_engine.c`, `gr_curve.h`: GR의 밝기 곡선을 채널마다 똑같이 입히고 가는 디테일을 살린 뒤, 색 없이 밝기만 흔드는 입자를 더한다.
 5. **룩** `gr_engine.c`, `Film.swift`: 고른 필름의 LUT와 인화지 효과를 따로 켜서 입힌다. 둘 다 끄면 리코의 색 그대로다.
