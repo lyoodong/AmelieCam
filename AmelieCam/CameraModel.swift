@@ -23,6 +23,7 @@ final class CameraModel: ObservableObject {
 
     /// 버전이 늘어나면 키가 바뀌어 새 버전부터 보여 준다.
     private static let versionKey = "versionOf\(Film.luts.count)"
+    private static let lutKey = "usesLUT"
     private static let blurKey = "blursBackground"
     private static let rawKey = "usesRAW"
     private static let softnessKey = "softness"
@@ -55,6 +56,7 @@ final class CameraModel: ObservableObject {
         if let saved = UserDefaults.standard.object(forKey: Self.versionKey) as? Int, Film.luts.indices.contains(saved) {
             shot.version = saved
         }
+        shot.usesLUT = UserDefaults.standard.object(forKey: Self.lutKey) as? Bool ?? true
         shot.blursBackground = UserDefaults.standard.object(forKey: Self.blurKey) as? Bool ?? true
         shot.usesRAW = UserDefaults.standard.object(forKey: Self.rawKey) as? Bool ?? true
         if let saved = UserDefaults.standard.object(forKey: Self.softnessKey) as? Int, ShotSettings.softnessRange.contains(saved) {
@@ -155,6 +157,12 @@ final class CameraModel: ObservableObject {
     func select(version: Int) {
         shot.version = version
         UserDefaults.standard.set(version, forKey: Self.versionKey)
+        if !shot.usesLUT { toggleLUT() } // 버전을 고르면 그 LUT를 쓰겠다는 뜻이다
+    }
+
+    func toggleLUT() {
+        shot.usesLUT.toggle()
+        UserDefaults.standard.set(shot.usesLUT, forKey: Self.lutKey)
     }
 
     func toggleBlur() {

@@ -22,6 +22,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         }
         return engine
     }
+    private let neutralEngine = FilmEngine(cube: FilmEngine.neutralCube)!
     private let lensBlur = LensBlur()
     private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
     private let context = CIContext(options: [
@@ -66,8 +67,9 @@ final class FilmGradeProcessor: @unchecked Sendable {
         }
         DevelopStep.enter("필터 적용")
         let crop = FilmEngine.crop(width: source.width, height: source.height, ratio: shot.ratio)
-        guard let graded = engines[shot.version].render(source, crop: crop, seed: FG_PHOTO_SEED,
-                                                               soften: Float(shot.softness) / 10, grain: Float(shot.grain) / 100)?
+        let engine = shot.usesLUT ? engines[shot.version] : neutralEngine
+        guard let graded = engine.render(source, crop: crop, seed: FG_PHOTO_SEED,
+                                         soften: Float(shot.softness) / 10, grain: Float(shot.grain) / 100)?
             .makeImage(colorSpace: colorSpace) else { return nil }
 
         var properties = metadata
@@ -81,12 +83,14 @@ final class FilmGradeProcessor: @unchecked Sendable {
             if info.field < 1 { exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = 35 } // 잘라서 맞춘 화각
             // 임시: 찍은 사진을 보고 값을 정하려고 렌즈 위치와 그때의 설정을 남긴다.
             // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
+            // lut는 필터 버전이고 껐으면 0이다.
             let model = lensBlur.status
             let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
+            let lut = shot.usesLUT ? shot.version + 1 : 0
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f blur %d raw %d soften %.1f grain %.2f model %.1f cpu %d", info.lensPosition,
+                format: "lens %.3f blur %d raw %d soften %.1f grain %.2f model %.1f cpu %d lut %d", info.lensPosition,
                 isBlurred ? 1 : 0, isRAW ? 1 : 0, Double(shot.softness) / 10, Double(shot.grain) / 100,
-                seconds, usesCPU ? 1 : 0)
+                seconds, usesCPU ? 1 : 0, lut)
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

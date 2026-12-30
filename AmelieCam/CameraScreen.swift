@@ -75,12 +75,13 @@ struct CameraScreen: View {
 
     private var versionChoices: [ChoicePanel.Choice] {
         let versions = Film.luts.indices.map { version in
-            ChoicePanel.Choice(title: version == model.shot.version ? "V\(version + 1) (사용 중)" : "V\(version + 1)") {
+            ChoicePanel.Choice(title: model.shot.usesLUT && version == model.shot.version ? "V\(version + 1) (사용 중)" : "V\(version + 1)") {
                 model.select(version: version)
             }
         }
-        // 임시: 새 질감을 따로따로 비교해 보는 스위치
+        // 임시: 효과를 따로따로 비교해 보는 스위치
         return versions + [
+            ChoicePanel.Choice(title: model.shot.usesLUT ? "LUT 끄기" : "LUT 켜기") { model.toggleLUT() },
             ChoicePanel.Choice(title: model.shot.blursBackground ? "배경 흐림 끄기" : "배경 흐림 켜기") { model.toggleBlur() },
             ChoicePanel.Choice(title: model.shot.usesRAW ? "RAW 끄기" : "RAW 켜기") { model.toggleRAW() },
         ]
@@ -92,11 +93,12 @@ struct CameraScreen: View {
             RoundKey {
                 Text("V\(model.shot.version + 1)")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white.opacity(model.shot.usesLUT ? 1 : 0.4))
             }
         }
         .disabled(model.status != .ready)
         .accessibilityLabel("필름 버전 \(model.shot.version + 1)")
+        .accessibilityValue(model.shot.usesLUT ? "" : "LUT 끔")
     }
 
     /// 임시: 질감을 바꿔 가며 찍어 보는 슬라이더. 프리뷰에는 필터가 없어 찍은 사진에서만 보인다.

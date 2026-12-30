@@ -37,6 +37,19 @@ struct Pixels {
 
 /// film_engine.c 래퍼. 룩 계산은 모두 C 엔진에 있고 여기서는 행 단위 병렬 실행만 맡는다.
 final class FilmEngine: @unchecked Sendable {
+    /// 색을 바꾸지 않는 LUT. LUT만 끄고 비교할 때 쓴다.
+    static let neutralCube = Data("""
+        LUT_3D_SIZE 2
+        0 0 0
+        1 0 0
+        0 1 0
+        1 1 0
+        0 0 1
+        1 0 1
+        0 1 1
+        1 1 1
+        """.utf8)
+
     private let handle: OpaquePointer
 
     init?(cube: Data) {
