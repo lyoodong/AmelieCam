@@ -3,7 +3,7 @@
 
 사용법: python3 Tools/check/engine.py
 1. 모든 LUT의 최대 계단(이웃 격자점 차이, 크면 색 경계가 얼룩진다)과 회색 밝기 역전
-2. 메모리·정의되지 않은 동작 검사를 켠 엔진으로 모든 LUT 실행 (gcc 필요)
+2. 메모리·정의되지 않은 동작 검사를 켠 엔진으로 모든 LUT와 "LUT 끄기" 실행 (gcc 필요)
 3. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
 """
 import pathlib
@@ -59,13 +59,23 @@ with tempfile.TemporaryDirectory() as name:
                     here / "render.c", app / "film_engine.c", "-o", folder / "safe", "-lm"], check=True)
 
     size = [str(WIDTH), str(HEIGHT)]
-    for lut in luts:
+    for lut in [*luts, pathlib.Path("-")]:
         for ratio in (("143", "100"), ("239", "100")):
             run = subprocess.run([folder / "safe", lut, *ratio, source, *size, folder / "safe.out"],
                                  capture_output=True, text=True)
             if run.returncode:
                 report(False, f"{lut.stem} {ratio}: {run.stderr[:600]}")
     report(not failed, "메모리·정의되지 않은 동작 검사")
+
+    # LUT 끄기: 회색 사진은 어느 밝기에서나 회색으로 남아야 한다. LUT를 켜면 물든다.
+    source.write_bytes(bytes(value for y in range(HEIGHT) for x in range(WIDTH)
+                             for value in ((255 if (x // 40 + y // 40) % 9 == 0 else x * 255 // WIDTH,) * 3 + (255,))))
+    tints = {}
+    for lut in ("-", luts[0]):
+        subprocess.run([folder / "safe", lut, "143", "100", source, *size, folder / "gray.out"], check=True)
+        data = (folder / "gray.out").read_bytes()[8:]
+        tints[lut] = max(max(data[i:i + 3]) - min(data[i:i + 3]) for i in range(0, len(data), 4))
+    report(tints["-"] <= 1 < tints[luts[0]], f"LUT 끄기: 회색의 색 차이 {tints['-']} (켜면 {tints[luts[0]]})")
 
     # 입자 슬라이더: 0.28은 기본값과 똑같고, 0.10은 회색 사진이 더 매끈해야 한다.
     gray_width, gray_height = 1430, 1000

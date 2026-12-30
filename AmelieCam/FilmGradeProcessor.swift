@@ -22,7 +22,7 @@ final class FilmGradeProcessor: @unchecked Sendable {
         }
         return engine
     }
-    private let neutralEngine = FilmEngine(cube: FilmEngine.neutralCube)!
+    private let neutralEngine = FilmEngine(cube: nil)!
     private let lensBlur = LensBlur()
     private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
     private let context = CIContext(options: [

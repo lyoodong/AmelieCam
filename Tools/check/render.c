@@ -1,5 +1,5 @@
 // 앱의 엔진을 명령줄에서 돌린다. engine.py와 compare.js가 컴파일해서 쓴다.
-// 사용법: render 룩.cube 긴변 짧은변 (입력.rgba 폭 높이 출력)...
+// 사용법: render 룩.cube 긴변 짧은변 (입력.rgba 폭 높이 출력)...  룩 대신 -를 쓰면 색을 바꾸지 않는다(앱의 "LUT 끄기").
 // 환경 변수 SOFTEN으로 부드러움을, GRAIN으로 입자의 세기를 바꾼다. 없으면 앱의 기본값.
 // 출력: 폭(int32) 높이(int32) RGBA8
 #include <stdio.h>
@@ -21,9 +21,10 @@ static void *read_file(const char *path, size_t *size) {
 
 int main(int count, char **args) {
     if (count < 8) return 1;
-    size_t size;
-    char *cube = read_file(args[1], &size);
-    fg_engine *engine = cube ? fg_create(cube, size, fg_latest_version()) : NULL;
+    size_t size = 0;
+    const int neutral = args[1][0] == '-' && !args[1][1];
+    char *cube = neutral ? NULL : read_file(args[1], &size);
+    fg_engine *engine = cube || neutral ? fg_create(cube, size, fg_latest_version()) : NULL;
     if (!engine) return 2;
     const float soften = getenv("SOFTEN") ? (float)atof(getenv("SOFTEN")) : -1;
     const float grain = getenv("GRAIN") ? (float)atof(getenv("GRAIN")) : -1;

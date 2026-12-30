@@ -20,6 +20,7 @@ typedef struct {
 int32_t fg_latest_version(void);
 
 // .cube 텍스트와 효과 버전으로 엔진 생성. 형식이 잘못됐거나 없는 버전이면 NULL.
+// cube가 NULL이면 색을 바꾸지 않는 엔진을 만든다. 밝기, 비네팅, 빛 번짐, 부드러움, 입자는 그대로다.
 fg_engine *fg_create(const char *cube, size_t length, int32_t version);
 void fg_destroy(fg_engine *engine);
 

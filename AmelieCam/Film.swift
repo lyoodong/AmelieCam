@@ -27,7 +27,7 @@ struct ShotSettings {
     var ratio: FrameRatio = .tall
     /// `Film.luts`에서의 위치. 처음에는 최신 버전을 쓴다.
     var version = Film.luts.count - 1
-    /// 끄면 LUT만 빼고 나머지 효과는 그대로 입힌다.
+    /// 끄면 LUT와 엔진이 더하는 색을 모두 뺀다. 밝기, 빛 번짐, 부드러움, 입자는 그대로 입힌다.
     var usesLUT = true
     /// 초점 밖을 렌즈처럼 흐린다.
     var blursBackground = true

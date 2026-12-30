@@ -210,12 +210,34 @@ static int parse_cube(fg_engine *e, const char *p, const char *end) {
     return total > 0 && count == total;
 }
 
+// 색을 같은 밝기의 회색으로 바꾼다.
+static void drain(float color[3]) {
+    color[0] = color[1] = color[2] = 0.2289746f * color[0] + 0.6917385f * color[1] + 0.0792869f * color[2];
+}
+
+// LUT는 입력을 그대로 돌려주고, 나머지 효과는 밝기만 바꾸게 한다.
+static int make_neutral(fg_engine *e) {
+    e->n = 2;
+    e->lut = malloc(2 * 2 * 2 * 3 * sizeof(float));
+    if (!e->lut) return 0;
+    for (int i = 0; i < 2 * 2 * 2; i++)
+        for (int c = 0; c < 3; c++) e->lut[i * 3 + c] = (float)(i >> c & 1);
+    fg_effects *fx = &e->effects;
+    fx->print_mute = 0;
+    drain(fx->bloom);
+    drain(fx->halation);
+    drain(fx->fade_shadow);
+    drain(fx->fade_mid);
+    drain(fx->fade_light);
+    return 1;
+}
+
 fg_engine *fg_create(const char *cube, size_t length, int32_t version) {
     if (version < FIRST_VERSION || version > fg_latest_version()) return NULL;
     fg_engine *e = calloc(1, sizeof *e);
     if (!e) return NULL;
     e->effects = VERSIONS[version - FIRST_VERSION];
-    if (!parse_cube(e, cube, cube + length)) {
+    if (!(cube ? parse_cube(e, cube, cube + length) : make_neutral(e))) {
         fg_destroy(e);
         return NULL;
     }
