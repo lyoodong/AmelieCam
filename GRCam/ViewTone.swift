@@ -33,7 +33,7 @@ final class ViewTone: @unchecked Sendable {
     func measure(_ pixels: Pixels) {
         let count = pixels.width * pixels.height
         guard count > 0 else { return }
-        let greens: [UInt8] = pixels.data.withUnsafeBytes { raw -> [UInt8] in
+        let greens: [UInt8] = pixels.data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> [UInt8] in
             stride(from: 0, to: count, by: max(1, count / 2048)).map { raw[$0 * 4 + 1] }
         }.sorted()
         lock.lock()

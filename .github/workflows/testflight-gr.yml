@@ -43,6 +43,7 @@ jobs:
               CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
               > "$RUNNER_TEMP/$app.log" 2>&1; then
               cat "$RUNNER_TEMP/$app.log"
+              grep 'error:' "$RUNNER_TEMP/$app.log" | sort -u | head -8 | sed 's/^/::error::/' # 로그인하지 않아도 보인다
               { echo "### $app 빌드 실패"; echo '```'; grep 'error:' "$RUNNER_TEMP/$app.log" | sort -u | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
