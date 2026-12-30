@@ -191,6 +191,16 @@ with tempfile.TemporaryDirectory() as name:
     report(sum(near) < sum(far) and sum(near) < sum(weak) and near[0] == far[0] and jump < 0.3,
            f"흐림의 변화: 50cm {sum(near) / len(near):.2f} < 2m {sum(far) / len(far):.2f}, 세기 30% {sum(weak) / len(weak):.2f}, 옆 칸과의 차이 {jump:.2f}")
 
+    # 하늘(0)에 초점을 맞추면 렌즈의 작은 오차 때문에 먼 건물(0.15)까지 흐려지면 안 된다. 바로 앞(1)은 흐려야 한다.
+    width, height = 1200, 900
+    depth.write_bytes(b"".join(struct.pack("<f", (0.0, 0.15, 1.0)[x // 40]) for _ in range(90) for x in range(120)))
+    source.write_bytes(gray_row(stripes(width, 4)) * height)
+    for diopters in (0, 0.0645, 0.2):
+        shown = line(blur(width, height, depth, (120, 90), 0.15, 0.5, DIOPTERS=diopters), width, height // 2)
+        sky, building, front = (swing(shown[x:x + 60]) for x in (150, 570, 970))
+        report(sky > 0.78 and building > 0.7 and front < 0.4,
+               f"먼 초점, 렌즈 오차 {diopters}: 하늘 {sky:.2f}, 먼 건물 {building:.2f}는 선명하고 바로 앞은 {front:.2f}로 흐림")
+
     # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 물체를 주면 먼 곳에서도 그 안은 원본 그대로여야 한다.
     depth.write_bytes(b"".join(struct.pack("<f", 5.0 if x < 20 else 1.0) for _ in range(30) for x in range(40)))
     subject = folder / "subject.gray"

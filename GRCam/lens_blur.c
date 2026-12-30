@@ -16,6 +16,7 @@ static const float MAX_BLUR = 0.013f;   // 가장 큰 흐림 원의 반지름. �
 static const float BLUR_PER_DIOPTER = 0.017f;
 // 사진에서 가장 가까운 곳은 4m~25cm에 있다고 본다. 초점이 아주 멀면 초점 거리만으로 축척을 알 수 없다.
 static const float NEAREST_MIN = 0.25f, NEAREST_MAX = 4;
+static const float FAR_FOCUS = 0.1f;    // 가장 가까운 곳을 1로 본 거리의 역수
 static const float SOFT_KNEE = 0.8f;    // 흐림이 시작되는 곳을 둥글린다(축소 픽셀). 초점에서 뚝 끊기지 않게 한다
 static const float SUBJECT_DEPTH = 0.15f;  // 물체가 앞뒤로 길면 선명한 거리를 이만큼까지 넓힌다
 static const float EDGE_DETAIL = 4e-4f; // 작을수록 거리의 경계가 사진의 윤곽을 바짝 따라간다
@@ -383,7 +384,9 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
             j->far_edge = minf(j->far_edge, d);
         }
         // 초점의 거리를 알면 나머지의 실제 거리도 비율로 알 수 있다.
-        const float nearest = maxf(diopters, 0) / maxf(j->near_edge, 0.02f);
+        // 하늘처럼 아주 먼 곳에 초점을 맞추면 0에 가까운 값으로 나누게 되어 렌즈의 작은 오차가 수십 배로 불어난다.
+        // 초점이 FAR_FOCUS보다 멀수록 비율을 믿지 않고 NEAREST_MIN에 가깝게 둔다.
+        const float nearest = maxf(diopters, 0) * j->near_edge / (j->near_edge * j->near_edge + FAR_FOCUS * FAR_FOCUS);
         j->strength = maxf(NEAREST_MIN, minf(NEAREST_MAX, nearest)) * BLUR_PER_DIOPTER * strength * (float)(j->gw > j->gh ? j->gw : j->gh);
         if (subject) {
             const float sx = (float)subject_width / (float)width * (float)j->factor;
