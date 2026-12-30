@@ -1,0 +1,128 @@
+import CoreImage
+import ImageIO
+
+/// 프리뷰는 카메라 그대로 보여 주고, 촬영한 RAW를 리코 GR의 색으로 현상해 인코딩한다.
+/// Core Image는 RAW 풀기·축소·인코딩에만 쓰고 색과 HDF는 GREngine이 계산한다.
+final class PhotoDeveloper: @unchecked Sendable {
+    struct Preview {
+        let image: CGImage
+        /// 크롭 전 이미지에서 화면에 보이는 영역(0~1, 좌상단 원점).
+        let visibleCrop: CGRect
+        /// 요청한 프레임에서만 뽑는다.
+        let backdrop: BackdropColor?
+    }
+
+    private static let previewLongEdge: CGFloat = 1440
+
+    private let lensBlur = LensBlur()
+    private let context = CIContext(options: [
+        .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!,
+        .cacheIntermediates: false
+    ])
+
+    /// 거리 모델이 준비되거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다. 준비됐으면 true.
+    func whenPrepared(_ action: @escaping @MainActor @Sendable (Bool) -> Void) { lensBlur.whenPrepared(action) }
+
+    /// 필터 없이 카메라 화면 그대로, 저장 사진과 같은 구도로 잘라 보여 준다. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
+    func preview(_ image: CIImage, equivalent: CGFloat, focal: FocalLength, samplesBackdrop: Bool) -> Preview? {
+        let area = Frame.area(in: image.extent, equivalent: equivalent, focal: focal)
+        let scale = min(1, Self.previewLongEdge / max(area.width, area.height))
+        var shown = Pixels(width: max(1, Int((area.width * scale).rounded())), height: max(1, Int((area.height * scale).rounded())))
+        render(image.cropped(to: area), width: shown.width, height: shown.height, into: &shown.data,
+               pixelBytes: 4, format: .RGBA8, colorSpace: Pixels.colorSpace)
+        guard let result = shown.makeImage() else { return nil }
+        return Preview(image: result, visibleCrop: Self.share(of: area, in: image.extent),
+                       backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
+    }
+
+    /// 화각대로 자르고, 초점 밖을 흐리고, 리코의 색과 HDF를 입힌 뒤 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
+    func encodePhoto(_ photoData: Data, isRAW: Bool, metadata: [String: Any], info: CaptureInfo) -> Data? {
+        DevelopStep.enter(.raw)
+        let shot = info.shot
+        guard let input = isRAW ? LinearPhoto(raw: photoData) : LinearPhoto(processed: photoData) else { return nil }
+        let extent = input.image.extent, area = Frame.area(in: extent, equivalent: info.equivalent, focal: shot.focal)
+        // GR처럼 든 방향대로 세워서 저장한다.
+        let upright = input.image.cropped(to: area).oriented(Self.orientation(turns: info.uprightTurns))
+        var source = LinearPixels(width: Int(upright.extent.width.rounded()), height: Int(upright.extent.height.rounded()))
+        render(upright, width: source.width, height: source.height, into: &source.data,
+               pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
+        let levels = source.levels
+
+        var isBlurred = false
+        if shot.blur > 0, let blurred = lensBlur.apply(
+            to: source, gain: input.gain, focus: Self.focus(of: info, area: Self.share(of: area, in: extent)),
+            diopters: info.diopters, focal: shot.focal, strength: Float(shot.blur) / 10) {
+            source = blurred
+            isBlurred = true
+        }
+        DevelopStep.enter(.look)
+        guard let developed = GREngine.develop(source, gain: input.gain, hdf: shot.usesHDF ? 1 : 0)?.makeImage() else { return nil }
+
+        DevelopStep.enter(.encode)
+        var properties = metadata
+        // 픽셀을 이미 바로 세웠으므로 방향 태그를 초기화한다.
+        properties[kCGImagePropertyOrientation as String] = 1
+        if var tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+            tiff[kCGImagePropertyTIFFOrientation as String] = 1
+            properties[kCGImagePropertyTIFFDictionary as String] = tiff
+        }
+        if var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
+            exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = shot.focal.rawValue // 잘라서 맞춘 화각
+            // 임시: 찍은 사진을 보고 값을 정하려고 그때의 설정과 센서 값, 단계마다 걸린 시간을 남긴다.
+            // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
+            // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
+            let model = lensBlur.status
+            let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
+            exif[kCGImagePropertyExifUserComment as String] = String(
+                format: "lens %.3f raw %d hdf %d blur %d ev %.1f base %.2f gain %.2f mid %.3f high %.3f model %.1f cpu %d ",
+                info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? shot.blur * 10 : 0, Double(shot.exposure) / 3,
+                input.baseline, input.gain, levels.middle, levels.high, seconds, usesCPU ? 1 : 0) + DevelopStep.timings
+            properties[kCGImagePropertyExifDictionary as String] = exif
+        }
+        properties[kCGImagePropertyMakerAppleDictionary as String] = nil
+        properties[kCGImagePropertyDNGDictionary as String] = nil
+
+        let result = CIImage(cgImage: developed).settingProperties(properties)
+        let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        return context.heifRepresentation(of: result, format: .RGBA8, colorSpace: Pixels.colorSpace, options: [quality: 0.94])
+            ?? context.jpegRepresentation(of: result, colorSpace: Pixels.colorSpace, options: [quality: 0.94])
+    }
+
+    private static func orientation(turns: Int) -> CGImagePropertyOrientation {
+        switch turns {
+        case 1: .right
+        case 2: .down
+        case 3: .left
+        default: .up
+        }
+    }
+
+    /// 전체에서 차지하는 자리(0~1, 좌상단 원점). Core Image는 원점이 좌하단이다.
+    private static func share(of area: CGRect, in extent: CGRect) -> CGRect {
+        CGRect(x: (area.minX - extent.minX) / extent.width, y: (extent.maxY - area.maxY) / extent.height,
+               width: area.width / extent.width, height: area.height / extent.height)
+    }
+
+    /// 눌러서 초점을 맞춘 곳을, 잘라서 세운 사진의 좌표로 바꾼다.
+    private static func focus(of info: CaptureInfo, area: CGRect) -> CGPoint? {
+        guard let point = info.shot.focus else { return nil }
+        let turned = info.angle == 180 ? CGPoint(x: 1 - point.x, y: 1 - point.y) : point
+        var result = CGPoint(x: (turned.x - area.minX) / area.width, y: (turned.y - area.minY) / area.height)
+        for _ in 0..<info.uprightTurns { result = CGPoint(x: 1 - result.y, y: result.x) }
+        return result
+    }
+
+    private func render(_ image: CIImage, width: Int, height: Int, into data: inout Data, pixelBytes: Int,
+                        format: CIFormat, colorSpace: CGColorSpace) {
+        let extent = image.extent, bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        var prepared = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        if extent.size != bounds.size {
+            prepared = prepared.clampedToExtent().transformed(by: CGAffineTransform(
+                scaleX: bounds.width / extent.width, y: bounds.height / extent.height))
+        }
+        data.withUnsafeMutableBytes { raw in
+            context.render(prepared, toBitmap: raw.baseAddress!, rowBytes: width * pixelBytes, bounds: bounds,
+                           format: format, colorSpace: colorSpace)
+        }
+    }
+}

@@ -1,0 +1,28 @@
+// 빛의 양 그대로인 사진을 리코 GR의 기본 색으로 현상한다. 아이폰 앱과 PC 검사 도구(Tools/check)가 함께 쓴다.
+// 같은 입력이면 어느 기기에서나 같은 출력 바이트가 나오도록 기본 연산만 사용한다.
+#ifndef GR_ENGINE_H
+#define GR_ENGINE_H
+
+#include <stdint.h>
+
+typedef struct gr_job gr_job;
+
+typedef struct {
+    float gain;    // 빛의 양에 곱하는 값. 곱한 뒤 1이면 흰색이다.
+    float hdf;     // 하이라이트 확산 필터의 세기. 0이면 끄고 1이면 실제 GR의 HDF와 같다.
+    float sharpen; // 가는 디테일을 살리는 정도. 음수면 GR의 기본값을 쓴다.
+} gr_settings;
+
+// src: 선형 sRGB의 RGBA 16비트 실수, dst: 같은 크기의 RGBA8 sRGB. 줄 사이 여백 없음.
+gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_settings settings, uint8_t *dst);
+void gr_destroy(gr_job *job);
+
+// 0..<gr_pass_count() 순서로 실행한다. 한 패스 안의 행 구간은 병렬 실행할 수 있다. 할 일이 없는 패스는 행이 0이다.
+int32_t gr_pass_count(void);
+int32_t gr_pass_rows(const gr_job *job, int32_t pass);
+void gr_run(const gr_job *job, int32_t pass, int32_t first, int32_t last);
+
+// HDF와 선명도 보정 없이 색만 입힌다. 거리와 물체를 찾는 데 쓰는 그림을 만든다.
+void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last);
+
+#endif
