@@ -186,7 +186,7 @@ final class LensBlur: @unchecked Sendable {
     // MARK: - 얼굴
 
     /// 어른 얼굴의 폭(m). 사람마다 1할쯤 다르다.
-    private static let faceWidth = 0.15
+    private static let faceWidth: CGFloat = 0.15
 
     /// 셀카에서는 얼굴에 초점을 맞춘다. 앞면 카메라의 렌즈 위치로는 거리를 알 수 없어, 얼굴이 크게 찍힐수록 가깝다고 보고 잰다.
     /// 다른 곳을 눌렀으면 그곳을 그대로 두고 거리만 얼굴과 견줘 정한다. 얼굴이 없으면 받은 초점을 그대로 쓴다.
