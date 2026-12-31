@@ -351,9 +351,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
                 session.addOutput(videoOutput)
             }
             if let connection = videoOutput.connection(with: .video) {
-                // 촬영 화면이 가로라서 뒷면은 센서 방향 그대로 쓴다. 앞면 센서는 거꾸로 놓여 있어 돌려 세우고, 거울처럼 뒤집지는 않아 저장본과 좌우가 같다.
-                let isFront = position == .front, angle: CGFloat = isFront ? 180 : 0
-                if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
+                // 촬영 화면이 가로라서 앞뒤 모두 센서 방향을 그대로 쓴다. 거울처럼 뒤집지 않아 프리뷰가 저장본과 좌우·상하 모두 같다.
+                if connection.isVideoRotationAngleSupported(0) { connection.videoRotationAngle = 0 }
                 if connection.isVideoMirroringSupported {
                     connection.automaticallyAdjustsVideoMirroring = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
                     connection.isVideoMirrored = false
