@@ -49,7 +49,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private let videoQueue = DispatchQueue(label: "camera.video", qos: .userInteractive)
     private var input: AVCaptureDeviceInput?
     private var pending = CaptureInfo()
-    /// 세션을 시작하기 전에 한 번만 정한다.
+    /// 카메라를 바꿀 때 videoQueue에서 바꾼다. sessionQueue는 그대로 읽어도 된다.
     private var equivalent: CGFloat = 24
     /// 이번 촬영의 결과를 넘겼으면 true.
     private var isDelivered = false
@@ -60,20 +60,25 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private static let focusPatience = 1.0
     /// 렌즈에 새 초점을 맡긴 뒤 움직이기 시작할 때까지의 여유(초).
     private static let focusDelay = 0.3
-    private var focusPoint = CGPoint(x: 0.5, y: 0.5)
+    /// 누르지 않았을 때 렌즈가 보는 곳.
+    private static let center = CGPoint(x: 0.5, y: 0.5)
+    private var focusPoint = center
     /// 렌즈에 마지막으로 초점을 맡긴 때.
     private var focusedAt = DispatchTime.now()
     /// 셔터를 누른 뒤부터 촬영이 끝날 때까지 true. 그동안 들어온 초점 요청은 끝난 뒤에 처리한다.
     private var isCapturing = false
     private var postponedFocus: (() -> Void)?
 
-    func start(completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
+    /// 앞면이나 뒷면 카메라를 켠다. 다른 쪽이 켜져 있으면 바꾼다.
+    func start(isSelfie: Bool, completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
         sessionQueue.async { [self] in
             do {
-                if input == nil { try configure() }
-                if !session.isRunning {
-                    session.startRunning()
-                    startFocus(of: input!.device)
+                let position: AVCaptureDevice.Position = isSelfie ? .front : .back
+                let isNew = input?.device.position != position
+                if isNew { try configure(position) }
+                if isNew || !session.isRunning {
+                    if !session.isRunning { session.startRunning() }
+                    startFocus()
                 }
                 completion(.success(input!.device))
             } catch {
@@ -138,7 +143,9 @@ final class CaptureService: NSObject, @unchecked Sendable {
     /// 렌즈 위치로 초점 거리를 어림한다. 렌즈는 거리의 역수에 비례해 움직인다.
     /// 무한히 먼 곳의 위치는 애플이 알려 주지 않아 아이폰 15 프로로 찍은 먼 풍경 4장(0.757~0.776)에 맞췄다. 기종마다 조금 다를 수 있다.
     /// 실제보다 높으면 먼 곳을 몇 미터 앞으로 잘못 보고 앞을 지나치게 흐리므로, 확실하지 않으면 낮은 쪽이 안전하다.
+    /// 앞면 카메라는 렌즈 위치와 거리의 관계를 모른다. 팔 길이(50cm)로 두고, 얼굴이 있으면 현상할 때 얼굴의 크기로 다시 잰다.
     private static func diopters(of device: AVCaptureDevice) -> Float {
+        guard device.position == .back else { return 2 }
         let infinity: Float = 0.775
         let closest = device.minimumFocusDistance > 0 ? Float(device.minimumFocusDistance) / 1000 : 0.2
         return max(0, 1 - device.lensPosition / infinity) / closest
@@ -156,7 +163,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
             : AVCapturePhotoSettings()
     }
 
-    /// `point`는 가로 프리뷰 이미지 기준 0~1 좌표(좌상단 원점). 센서 좌표와 같다.
+    /// `point`는 센서 기준 0~1 좌표(좌상단 원점).
     func focus(at point: CGPoint) {
         sessionQueue.async { [self] in
             setPointOfInterest(point, monitorChanges: true)
@@ -165,8 +172,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
 
     // MARK: - 구성
 
-    private func configure() throws {
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+    private func configure(_ position: AVCaptureDevice.Position) throws {
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {
             throw CaptureError.cameraUnavailable
         }
         let newInput = try AVCaptureDeviceInput(device: device)
@@ -175,22 +182,39 @@ final class CaptureService: NSObject, @unchecked Sendable {
         do {
             defer { session.commitConfiguration() }
             if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo }
-            guard session.canAddInput(newInput) else { throw CaptureError.cameraUnavailable }
-            session.addInput(newInput)
-            guard session.canAddOutput(photoOutput), session.canAddOutput(videoOutput) else {
-                session.removeInput(newInput)
+            if let input { session.removeInput(input) }
+            guard session.canAddInput(newInput) else {
+                if let input { session.addInput(input) }
                 throw CaptureError.cameraUnavailable
             }
-            session.addOutput(photoOutput)
-            photoOutput.maxPhotoQualityPrioritization = .speed
-            videoOutput.alwaysDiscardsLateVideoFrames = true
-            videoOutput.videoSettings = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-            ]
-            videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
-            session.addOutput(videoOutput)
-            if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(0) {
-                connection.videoRotationAngle = 0 // 촬영 화면이 가로라서 센서 방향 그대로 쓴다
+            session.addInput(newInput)
+            if input == nil {
+                guard session.canAddOutput(photoOutput), session.canAddOutput(videoOutput) else {
+                    session.removeInput(newInput)
+                    throw CaptureError.cameraUnavailable
+                }
+                session.addOutput(photoOutput)
+                photoOutput.maxPhotoQualityPrioritization = .speed
+                videoOutput.alwaysDiscardsLateVideoFrames = true
+                videoOutput.videoSettings = [
+                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                ]
+                videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
+                session.addOutput(videoOutput)
+            }
+            if let connection = videoOutput.connection(with: .video) {
+                // 촬영 화면이 가로라서 뒷면은 센서 방향 그대로 쓴다. 앞면 센서는 거꾸로 놓여 있고, 화면은 거울처럼 보여 준다.
+                let isFront = position == .front, angle: CGFloat = isFront ? 180 : 0
+                if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
+                if connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
+                    connection.isVideoMirrored = isFront
+                }
+            }
+            // 저장하는 사진은 뒤집지 않는다. 글자가 바로 읽히고 아이폰 기본 카메라의 처음 설정과 같다.
+            if let connection = photoOutput.connection(with: .video), connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = false
             }
         }
         input = newInput
@@ -212,7 +236,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         // 긴 변의 화각을 필름 긴 변 36mm(절반 18mm)에 견준다.
         let halfFOV = CGFloat(device.activeFormat.videoFieldOfView) * .pi / 360
         guard halfFOV > 0 else { return }
-        equivalent = 18 / tan(halfFOV)
+        videoQueue.sync { equivalent = 18 / tan(halfFOV) }
     }
 
     private func setPointOfInterest(_ point: CGPoint, monitorChanges: Bool) {
@@ -224,7 +248,9 @@ final class CaptureService: NSObject, @unchecked Sendable {
         defer { device.unlockForConfiguration() }
         focusPoint = point
         aim(device)
-        if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
+        // 기본값도 한가운데다. 같은 값이라도 다시 넣으면 밝기를 재는 방식이 달라질 수 있어 바뀔 때만 넣는다.
+        if device.exposurePointOfInterest != point, device.isExposurePointOfInterestSupported,
+           device.isExposureModeSupported(.continuousAutoExposure) {
             device.exposurePointOfInterest = point
             device.exposureMode = .continuousAutoExposure
         }
@@ -234,21 +260,19 @@ final class CaptureService: NSObject, @unchecked Sendable {
     // MARK: - 렌즈. 카메라처럼 작은 한 점에 맞추고, 셔터를 누르면 고정한다.
 
     /// 누르지 않았을 때 렌즈가 사진 한가운데를 보게 한다. 카메라가 새로 켜질 때마다 부른다.
-    /// 아이폰은 얼굴을 먼저 찾는데, 잘라 낸 바깥의 얼굴도 잡아서 사진 속 어디에도 초점이 맞지 않게 된다. 그래서 끈다.
-    private func startFocus(of device: AVCaptureDevice) {
+    private func startFocus() {
         isCapturing = false
         postponedFocus = nil
-        focusPoint = CGPoint(x: 0.5, y: 0.5)
-        guard device.isFocusModeSupported(.continuousAutoFocus), (try? device.lockForConfiguration()) != nil else { return }
-        defer { device.unlockForConfiguration() }
-        device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
-        device.isFaceDrivenAutoFocusEnabled = false
-        aim(device)
+        setPointOfInterest(Self.center, monitorChanges: false)
     }
 
     /// 렌즈가 `focusPoint`를 계속 따라가게 한다. `device`를 잠근 채 부른다.
     private func aim(_ device: AVCaptureDevice) {
         guard device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.continuousAutoFocus) else { return }
+        // 아이폰은 얼굴을 먼저 찾는데, 잘라 낸 바깥의 얼굴도 잡아서 사진 속 어디에도 초점이 맞지 않게 된다. 그래서 끈다.
+        // 셀카에서는 찍는 사람이 피사체이므로 켜 두고, 다른 곳을 누르면 끈다.
+        device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
+        device.isFaceDrivenAutoFocusEnabled = device.position == .front && focusPoint == Self.center
         if #available(iOS 26.0, *), device.isFocusRectOfInterestSupported {
             let least = device.minFocusRectOfInterestSize // 이보다 작으면 앱이 종료된다
             let width = max(Self.focusWidth, least.width), height = max(Self.focusWidth * 4 / 3, least.height)
@@ -285,7 +309,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     /// 구도가 크게 바뀌면 탭한 초점을 풀고 중앙으로 되돌린다.
     func resetFocus() {
         sessionQueue.async { [self] in
-            setPointOfInterest(CGPoint(x: 0.5, y: 0.5), monitorChanges: false)
+            setPointOfInterest(Self.center, monitorChanges: false)
         }
     }
 }

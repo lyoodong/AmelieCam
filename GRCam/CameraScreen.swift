@@ -37,6 +37,7 @@ struct CameraScreen: View {
                     focalSwitch.position(layout.focalSwitch)
                     gridToggle.position(layout.grid)
                     albumButton.position(layout.album)
+                    flipButton.position(layout.flip)
                     hdfButton.position(layout.hdf)
                     grainSlider.position(layout.grain)
                     shutter.position(layout.shutter)
@@ -270,6 +271,23 @@ struct CameraScreen: View {
             guard (try? await Task.sleep(for: .seconds(DevelopingRing.duration - turned))) != nil else { return }
             ringStart = nil
         }
+    }
+
+    /// 뒷면 카메라와 셀카를 오간다.
+    private var flipButton: some View {
+        Button {
+            focusMark = nil
+            model.flipCamera()
+        } label: {
+            RoundKey {
+                Image(systemName: "camera.rotate")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+        }
+        .disabled(model.status != .ready || model.isBusy)
+        .accessibilityLabel("카메라 전환")
+        .accessibilityValue(model.shot.isSelfie ? "앞면" : "뒷면")
     }
 
     private var gridToggle: some View {

@@ -75,17 +75,32 @@ final class LensBlur: @unchecked Sendable {
         return true
     }
 
-    /// 똑바로 세운 사진의 초점 밖을 흐린다. `focus`는 렌즈가 초점을 맞춘 곳(0~1, 좌상단 원점),
-    /// `diopters`는 렌즈가 초점을 맞춘 거리(m)의 역수, `strength`는 흐림의 세기(1이면 35mm f/1.0). 거리를 추정하지 못하면 nil.
-    func apply(to source: LinearPixels, gain: Float, focus: CGPoint, diopters: Float, strength: Float) -> LinearPixels? {
+    /// 선명해야 하는 곳과 그곳까지의 거리.
+    struct Focus {
+        /// 똑바로 세운 사진 속 0~1 좌표(좌상단 원점). 얼굴이 여럿이면 모두 넣는다.
+        var points: [CGPoint]
+        /// 그 가운데 가장 가까운 곳까지의 거리(m)의 역수.
+        var diopters: Float
+    }
+
+    /// 똑바로 세운 사진의 초점 밖을 흐린다. `strength`는 흐림의 세기(1이면 35mm f/1.0).
+    /// 셀카면 `selfie`에 화각과 눌러서 초점을 맞췄는지를 넣는다. 얼굴을 찾아 초점과 거리를 다시 정한다.
+    /// 거리를 추정하지 못하면 nil. 실제로 쓴 초점도 함께 돌려준다.
+    func apply(to source: LinearPixels, gain: Float, focus asked: Focus, strength: Float,
+               selfie: (focal: FocalLength, isTapped: Bool)?) -> (pixels: LinearPixels, focus: Focus)? {
         DevelopStep.enter(.depth)
         // 거리와 물체는 사람이 보는 것과 같은 밝기의 그림에서 찾는다.
         let shown = GREngine.proxy(of: source, gain: gain)
         guard let depth = estimateDepth(of: shown) else { return nil }
         DevelopStep.enter(.subject)
         let vision = shown.makeImage().map { VNImageRequestHandler(cgImage: $0, options: [:]) }
-        let point = lb_point(x: Float(focus.x), y: Float(focus.y))
-        let subject = vision.flatMap { findSubject(at: point, vision: $0) }
+        var focus = asked
+        if let selfie, let vision {
+            focus = focusOnFaces(asked, isTapped: selfie.isTapped, focal: selfie.focal,
+                                 isPortrait: source.height > source.width, depth: depth, vision: vision)
+        }
+        let points = focus.points.map { lb_point(x: Float($0.x), y: Float($0.y)) }
+        let subject = vision.flatMap { findSubject(at: points, vision: $0) }
         DevelopStep.enter(.blur)
         var result = LinearPixels(width: source.width, height: source.height)
         // C가 흐림을 다 계산할 때까지 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
@@ -94,7 +109,7 @@ final class LensBlur: @unchecked Sendable {
                 result.data.withUnsafeMutableBytes { output -> Bool in
                     guard let job = lb_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
                                               depth.values, Int32(depth.width), Int32(depth.height),
-                                              [point], 1, diopters, strength,
+                                              points, Int32(points.count), focus.diopters, strength,
                                               subject == nil ? nil : mask.baseAddress,
                                               Int32(subject?.width ?? 0), Int32(subject?.height ?? 0),
                                               output.bindMemory(to: UInt16.self).baseAddress) else { return false }
@@ -106,7 +121,7 @@ final class LensBlur: @unchecked Sendable {
                 }
             }
         }
-        return succeeded ? result : nil
+        return succeeded ? (result, focus) : nil
     }
 
     // MARK: - 거리
@@ -116,6 +131,11 @@ final class LensBlur: @unchecked Sendable {
         let height: Int
         /// 가까울수록 크다.
         let values: [Float]
+
+        func value(at point: CGPoint) -> Float {
+            let x = min(max(Int(point.x * CGFloat(width)), 0), width - 1), y = min(max(Int(point.y * CGFloat(height)), 0), height - 1)
+            return values[y * width + x]
+        }
     }
 
     private func estimateDepth(of source: Pixels) -> Depth? {
@@ -163,6 +183,31 @@ final class LensBlur: @unchecked Sendable {
         return buffer
     }
 
+    // MARK: - 얼굴
+
+    /// 어른 얼굴의 폭(m). 사람마다 1할쯤 다르다.
+    private static let faceWidth = 0.15
+
+    /// 셀카에서는 얼굴에 초점을 맞춘다. 앞면 카메라의 렌즈 위치로는 거리를 알 수 없어, 얼굴이 크게 찍힐수록 가깝다고 보고 잰다.
+    /// 다른 곳을 눌렀으면 그곳을 그대로 두고 거리만 얼굴과 견줘 정한다. 얼굴이 없으면 받은 초점을 그대로 쓴다.
+    private func focusOnFaces(_ asked: Focus, isTapped: Bool, focal: FocalLength, isPortrait: Bool, depth: Depth,
+                              vision: VNImageRequestHandler) -> Focus {
+        let request = VNDetectFaceRectanglesRequest()
+        guard (try? vision.perform([request])) != nil, let faces = request.results,
+              let nearest = faces.max(by: { $0.boundingBox.width < $1.boundingBox.width }) else { return asked }
+        // Vision은 원점이 좌하단이다.
+        func center(_ face: VNFaceObservation) -> CGPoint { CGPoint(x: face.boundingBox.midX, y: 1 - face.boundingBox.midY) }
+        // 필름의 긴 변은 36mm다. 세워 찍은 사진에서는 얼굴의 폭이 짧은 변에 대한 비율이라 긴 변으로 바꾼다.
+        let size = isPortrait ? nearest.boundingBox.width / Frame.aspect : nearest.boundingBox.width
+        let diopters = Float(size * 36 / (CGFloat(focal.rawValue) * Self.faceWidth))
+        if isTapped, let point = asked.points.first {
+            return Focus(points: [point], diopters: diopters * depth.value(at: point) / max(depth.value(at: center(nearest)), 1e-3))
+        }
+        // 함께 찍는 사람도 선명하게 둔다. 뒤에 지나가는 작은 얼굴은 뺀다.
+        let together = faces.filter { $0.boundingBox.width * 2 >= nearest.boundingBox.width }
+        return Focus(points: together.map(center), diopters: diopters)
+    }
+
     // MARK: - 물체
 
     private struct Subject {
@@ -173,11 +218,11 @@ final class LensBlur: @unchecked Sendable {
     }
 
     /// 초점이 놓인 물체를 사진에서 따낸다. 비스듬한 물체도 통째로 선명하게 두기 위해서다. 없으면 nil.
-    private func findSubject(at point: lb_point, vision: VNImageRequestHandler) -> Subject? {
+    private func findSubject(at points: [lb_point], vision: VNImageRequestHandler) -> Subject? {
         let request = VNGenerateForegroundInstanceMaskRequest()
-        guard (try? vision.perform([request])) != nil, let found = request.results?.first,
-              let instance = Self.instance(at: point, in: found.instanceMask),
-              let mask = try? found.generateScaledMaskForImage(forInstances: [instance], from: vision),
+        guard (try? vision.perform([request])) != nil, let found = request.results?.first else { return nil }
+        let instances = IndexSet(points.compactMap { Self.instance(at: $0, in: found.instanceMask) })
+        guard !instances.isEmpty, let mask = try? found.generateScaledMaskForImage(forInstances: instances, from: vision),
               CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent32Float else { return nil }
 
         CVPixelBufferLockBaseAddress(mask, .readOnly)

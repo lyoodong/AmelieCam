@@ -119,7 +119,11 @@ final class CameraModel: ObservableObject {
         }
         // 권한 창이 떠 있는 동안 백그라운드로 갔을 수 있다.
         guard isActive else { return }
-        service.start { [weak self] result in
+        startCamera()
+    }
+
+    private func startCamera() {
+        service.start(isSelfie: shot.isSelfie) { [weak self] result in
             DispatchQueue.main.async { self?.cameraChanged(result) }
         }
     }
@@ -159,9 +163,24 @@ final class CameraModel: ObservableObject {
             service.resetFocus()
             shot.focus = nil
         }
+        show(focal)
+        if !shot.isSelfie { UserDefaults.standard.set(focal.rawValue, forKey: Self.focalKey) }
+    }
+
+    private func show(_ focal: FocalLength) {
         shot.focal = focal
         previewFocal.set(focal)
-        UserDefaults.standard.set(focal.rawValue, forKey: Self.focalKey)
+    }
+
+    /// 뒷면 카메라와 셀카를 오간다. 셀카는 팔 길이에서 찍으므로 넓은 28mm로 시작하고, 돌아오면 쓰던 화각으로 되돌린다.
+    func flipCamera() {
+        guard status == .ready, !isBusy else { return }
+        status = .starting
+        shot.isSelfie.toggle()
+        shot.focus = nil
+        show(shot.isSelfie ? .mm28 : FocalLength(rawValue: UserDefaults.standard.integer(forKey: Self.focalKey)) ?? .mm40)
+        developer.use(isSelfie: shot.isSelfie)
+        startCamera()
     }
 
     func toggleHDF() {
@@ -211,7 +230,8 @@ final class CameraModel: ObservableObject {
 
     /// 초점을 맞췄으면 true.
     func focus(at location: CGPoint) -> Bool {
-        guard status == .ready, let point = preview.imagePoint(at: location) else { return false }
+        guard status == .ready, var point = preview.imagePoint(at: location) else { return false }
+        if shot.isSelfie { point.y = 1 - point.y } // 셀카 화면은 센서를 위아래로 뒤집은 모습이다(반 바퀴 돌린 뒤 거울처럼 뒤집음)
         service.focus(at: point)
         shot.focus = point
         return true
