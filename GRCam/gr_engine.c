@@ -42,6 +42,7 @@ struct gr_job {
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 static inline float maxf(float a, float b) { return a > b ? a : b; }
+static inline float minf(float a, float b) { return a < b ? a : b; }
 static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
 static inline float smooth(float lo, float hi, float v) {
     const float t = clamp01((v - lo) / (hi - lo));
@@ -129,15 +130,27 @@ static inline float tone(float v) {
     return CURVE[i] + (CURVE[i + 1] - CURVE[i]) * (p - (float)i);
 }
 
-// 어둡게 현상해도 센서가 가득 찬 곳은 회색이 아니라 흰색으로 남긴다.
-static inline float expose(float v, float gain) {
-    const float scaled = v * gain;
-    return gain >= 1 ? scaled : scaled + (maxf(v, scaled) - scaled) * smooth(0.6f, 1, v);
+// 빛의 양 v(0 이상)를 현상할 밝기로 바꾼다. 어둡게 하거나 눌러 담아도 센서가 가득 찬 곳은 회색이 아니라 흰색으로 남긴다.
+static inline float expose(float v, float gain, float shoulder) {
+    const float raised = v * gain;
+    if (shoulder <= 0 && gain >= 1) return raised;
+    const float scaled = raised / (1 + shoulder * raised);
+    return scaled + (maxf(v, scaled) - scaled) * smooth(0.6f, 1, v);
+}
+
+gr_exposure gr_match(gr_levels shown, gr_levels photo, float usual) {
+    if (!(shown.middle > 0.002f && photo.middle > 0.0002f && shown.high >= shown.middle && photo.high >= photo.middle))
+        return (gr_exposure){usual, 0};
+    // 곱하고 누른 결과 gv / (1 + sgv)가 중간값과 상위 1%에서 모두 화면과 같아지는 g와 s다.
+    const float wanted = shown.middle / shown.high, given = photo.middle / photo.high;
+    const float bend = minf(maxf((wanted - given) / maxf(1 - given, 0.05f), 0), 0.5f);
+    const float gain = shown.middle / (photo.middle * (1 - bend));
+    return (gr_exposure){minf(maxf(gain, 0.2f), 8), bend / shown.middle};
 }
 
 void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last) {
     for (size_t i = (size_t)first * (size_t)width; i < (size_t)last * (size_t)width; i++) {
-        for (int c = 0; c < 3; c++) dst[i * 4 + c] = (uint8_t)(tone(expose(half_to_float(src[i * 4 + c]), gain)) * 255 + 0.5f);
+        for (int c = 0; c < 3; c++) dst[i * 4 + c] = (uint8_t)(tone(expose(maxf(half_to_float(src[i * 4 + c]), 0), gain, 0)) * 255 + 0.5f);
         dst[i * 4 + 3] = 255;
     }
 }
@@ -232,7 +245,7 @@ void gr_look_apply(const gr_look *look, float *rgb) {
 
 gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_settings settings, uint8_t *dst) {
     if (!src || !dst || width < 1 || height < 1 || width > 16384 || height > 16384 ||
-        !(settings.gain > 0 && settings.gain < 1000) || !(settings.hdf >= 0 && settings.hdf <= 2) ||
+        !(settings.gain > 0 && settings.gain < 1000) || !(settings.shoulder >= 0 && settings.shoulder < 1000) || !(settings.hdf >= 0 && settings.hdf <= 2) ||
         !(settings.grain >= 0 && settings.grain <= 4)) return NULL;
     gr_job *j = calloc(1, sizeof *j);
     if (!j) return NULL;
@@ -404,7 +417,7 @@ static const float *grain_row(const gr_job *j, int32_t y) {
 
 static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
     const int32_t w = j->width, sr = j->radii[4], tr = j->settings.hdf > 0 ? j->radii[0] : 0;
-    const float hdf = j->settings.hdf, gain = j->settings.gain;
+    const float hdf = j->settings.hdf, gain = j->settings.gain, shoulder = j->settings.shoulder;
     const float kept = 1 - hdf * (HDF_PART[0] + HDF_PART[1] + HDF_PART[2] + HDF_PART[3]);
     // 선명도 보정은 위아래 줄도 봐야 하므로 그만큼 더 현상한다.
     const int32_t top = first - sr, rows = last - first + 2 * sr;
@@ -459,7 +472,7 @@ static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
         } else {
             memcpy(out, sharp, (size_t)w * 3 * sizeof(float));
         }
-        for (int32_t x = 0; x < w * 3; x++) out[x] = tone(expose(out[x], gain));
+        for (int32_t x = 0; x < w * 3; x++) out[x] = tone(expose(out[x], gain, shoulder));
         for (int32_t x = 0; x < w; x++) bright[(size_t)row * w + x] = luma(out + x * 3);
     }
 
@@ -544,7 +557,7 @@ gr_view *gr_view_create(float gain, const gr_look *look) {
     gr_view *view = malloc(sizeof *view);
     if (!view) return NULL;
     for (int i = 0; i < 256; i++) view->light[i] = gr_light((uint8_t)i);
-    for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)(tone(expose((float)i / VIEW_STEPS, gain)) * 255 + 0.5f);
+    for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)(tone(expose((float)i / VIEW_STEPS, gain, 0)) * 255 + 0.5f);
     view->has_look = look != NULL;
     for (int32_t i = 0; look && i < LUT_COUNT / 3; i++) {
         float *rgb = view->look + i * 3;

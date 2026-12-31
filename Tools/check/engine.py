@@ -6,7 +6,7 @@
 2. 색: 회색이 회색으로 남고 밝기가 측정한 GR 곡선과 같은지, 어둡게 현상해도 하얀 곳이 하얀지
 3. HDF: 무늬의 굵기마다 대비가 줄어드는 비율이 실제 GR IIIx HDF와 같은지, 전체 밝기는 그대로인지
 4. 입자: 끄면 그대로이고, 켜면 색과 전체 밝기는 그대로 둔 채 밝기만 흔들리는지
-5. 촬영 화면: 색을 입혀도 밝기 순서가 뒤집히지 않고 흰색은 흰색, 회색은 회색인지
+5. 촬영 화면: 색을 입혀도 밝기 순서가 뒤집히지 않고 흰색은 흰색, 회색은 회색인지, 사진을 화면의 밝기에 맞추는지
 6. 룩: 필름 색과 인화지를 입혀도 밝기가 뒤집히거나 계단이 지지 않는지, 촬영 화면과 사진의 색이 같은지
 7. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
 """
@@ -48,8 +48,8 @@ with tempfile.TemporaryDirectory() as name:
     subprocess.run([*strict, here / "render.c", app / "gr_engine.c", "-o", folder / "render", "-lm"], check=True)
     subprocess.run([*strict, here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)
 
-    def render(width, height, gain=1.0, hdf=0.0, sharpen=0.0, grain=0.0, **extra):
-        run = subprocess.run([folder / "render", source, str(width), str(height), output, str(gain), str(hdf), str(sharpen), str(grain)],
+    def render(width, height, gain=1.0, hdf=0.0, sharpen=0.0, grain=0.0, shoulder=0.0, **extra):
+        run = subprocess.run([folder / "render", source, str(width), str(height), output, str(gain), str(hdf), str(sharpen), str(grain), str(shoulder)],
                              capture_output=True, text=True, env={**os.environ, **extra})
         if run.returncode:
             report(False, f"현상 {width}x{height} HDF {hdf}: {run.stderr[:600]}")
@@ -159,6 +159,29 @@ with tempfile.TemporaryDirectory() as name:
     red = show(bytes((200, 60, 60, 255)), 1.0)
     pure = [tone(srgb(v / 255)) for v in (200, 60, 60)]
     report(red[0] - red[1] < pure[0] - pure[1] and red[1] == red[2], "촬영 화면: 진한 색은 옅어짐")
+
+    # 사진을 화면에서 본 밝기에 맞춘다. (화면의 중간값·상위 1%, 사진의 중간값·상위 1%)
+    class Levels(ctypes.Structure):
+        _fields_ = [("middle", ctypes.c_float), ("high", ctypes.c_float)]
+
+    class Exposure(ctypes.Structure):
+        _fields_ = [("gain", ctypes.c_float), ("shoulder", ctypes.c_float)]
+
+    engine.gr_match.restype, engine.gr_match.argtypes = Exposure, [Levels, Levels, ctypes.c_float]
+    for text, seen, photo in (("밝은 하늘과 그늘", (0.195, 0.80), (0.073, 0.463)), ("사진이 더 밝음", (0.102, 0.50), (0.201, 0.784)),
+                              ("밤의 등", (0.02, 0.90), (0.008, 0.90)), ("고른 벽", (0.30, 0.33), (0.20, 0.22)), ("하늘이 가득 참", (0.21, 1.0), (0.167, 1.099))):
+        got = engine.gr_match(Levels(*seen), Levels(*photo), 1)
+        steps = [i / 64 for i in range(65)]
+        source.write_bytes(gray_row([v for v in (*photo, *steps) for _ in range(16)]) * 16)
+        width = 16 * (len(steps) + 2)
+        line = [render(width, 16, got.gain, shoulder=got.shoulder)[(8 * width + i * 16 + 8) * 4 + 1] for i in range(len(steps) + 2)]
+        wanted = [tone(v) for v in seen]
+        # 흩뜨린 반올림 때문에 1까지는 뒤집힐 수 있다. 센서가 가득 차 가는 곳은 흰색으로 남기느라 화면보다 조금 밝다.
+        ordered = all(a <= b + 1 for a, b in zip(line[2:], line[3:]))
+        report(abs(line[0] - wanted[0]) < 2 and line[1] < wanted[1] + 12 and ordered and line[-1] == 255,
+               f"화면에 맞춤, {text}: 중간 {line[0]}(화면 {wanted[0]:.0f}), 밝은 곳 {line[1]}(화면 {wanted[1]:.0f}), {got.gain:.2f}배, 밝기 역전 없음")
+    dark = engine.gr_match(Levels(0, 0), Levels(0.1, 0.5), 1.2)
+    report(abs(dark.gain - 1.2) < 1e-6 and dark.shoulder == 0, "화면에 맞춤: 화면이 까맣거나 재지 못했으면 정해진 배율")
 
     # 6. 룩
     engine.gr_look_create.restype, engine.gr_look_create.argtypes = ctypes.c_void_p, [ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32]

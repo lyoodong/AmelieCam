@@ -1,5 +1,5 @@
 // 앱의 현상 엔진을 명령줄에서 돌린다. engine.py와 compare.py가 컴파일해서 쓴다.
-// 사용법: render 입력.half 폭 높이 출력.rgba [노출 배율] [HDF 세기] [선명도] [입자]
+// 사용법: render 입력.half 폭 높이 출력.rgba [노출 배율] [HDF 세기] [선명도] [입자] [밝은 곳 누르기]
 // 환경 변수 LUT에 .lut 파일을, PRINT에 1을 주면 룩을 입힌다.
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +27,7 @@ int main(int count, char **args) {
         }
         if (!(look = gr_look_create(length ? lut : NULL, (int32_t)length, getenv("PRINT") != NULL))) return 5;
     }
-    const gr_settings settings = {count > 5 ? (float)atof(args[5]) : 1, count > 6 ? (float)atof(args[6]) : 0,
+    const gr_settings settings = {count > 5 ? (float)atof(args[5]) : 1, count > 9 ? (float)atof(args[9]) : 0, count > 6 ? (float)atof(args[6]) : 0,
         count > 7 ? (float)atof(args[7]) : -1, count > 8 ? (float)atof(args[8]) : 0, look};
     gr_job *job = gr_create(source, width, height, settings, result);
     if (!job) return 3;

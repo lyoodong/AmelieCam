@@ -2,21 +2,18 @@ import Foundation
 
 /// 촬영 화면에 GR의 색과 고른 룩을 입힌다. 색의 계산은 gr_engine.c에 있다.
 final class ViewTone: @unchecked Sendable {
-    /// 영상의 빛에 곱하는 값. 아이폰은 영상의 밝기를 장면마다 다르게 바꿔서 저장하는 사진과 늘 같게 맞출 수는 없다.
-    /// 아이폰 15 프로로 찍은 14장의 평균이고, 장면에 따라 사진이 화면보다 두 배쯤 밝거나 어둡다.
-    static let gain: Float = 1.46
-
     private let lock = NSLock()
-    private var view = gr_view_create(gain * LinearPhoto.rawBrightness, nil)
-    private var middle: Float?
+    /// 밝기는 아이폰의 자동 노출이 정한 그대로 둔다. 저장하는 사진을 이 화면의 밝기에 맞춘다.
+    private var view = gr_view_create(1, nil)
+    private var levels: gr_levels?
 
     deinit { gr_view_destroy(view) }
 
-    /// 마지막으로 잰 영상의 빛의 양(0~1)의 중간값.
-    var light: Float? {
+    /// 마지막 영상의 빛의 양(0~1). 사진의 `LinearPixels.levels`와 같은 방법으로 잰다.
+    var light: gr_levels? {
         lock.lock()
         defer { lock.unlock() }
-        return middle
+        return levels
     }
 
     /// 색을 입히기 전의 영상에서 빛의 양을 잰다.
@@ -28,7 +25,7 @@ final class ViewTone: @unchecked Sendable {
         }.sorted()
         lock.lock()
         defer { lock.unlock() }
-        middle = gr_light(greens[greens.count / 2])
+        levels = gr_levels(middle: gr_light(greens[greens.count / 2]), high: gr_light(greens[greens.count * 99 / 100]))
     }
 
     func apply(to pixels: inout Pixels) {
@@ -46,6 +43,6 @@ final class ViewTone: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         gr_view_destroy(view)
-        view = gr_view_create(Self.gain * LinearPhoto.rawBrightness, look?.pointer)
+        view = gr_view_create(1, look?.pointer)
     }
 }

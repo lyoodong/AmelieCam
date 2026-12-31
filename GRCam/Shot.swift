@@ -19,8 +19,8 @@ struct ShotSettings {
     var usesRAW = true
     /// 앞면 카메라로 찍는다.
     var isSelfie = false
-    /// 임시: 셔터를 누를 때 촬영 화면의 빛의 양. 화면의 밝기를 정하는 데 참고하려고 EXIF에 남긴다.
-    var viewLight: Float?
+    /// 셔터를 누를 때 촬영 화면의 빛의 양. 사진을 이 밝기에 맞춘다.
+    var viewLight: gr_levels?
 
     func version(of film: Film) -> Int { versions[film] ?? film.versionCount - 1 }
 }

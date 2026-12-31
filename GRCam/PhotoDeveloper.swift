@@ -25,7 +25,7 @@ final class PhotoDeveloper: @unchecked Sendable {
     func whenPrepared(_ action: @escaping @MainActor @Sendable (Bool) -> Void) { lensBlur.whenPrepared(action) }
 
     /// 지금 촬영 화면의 빛의 양.
-    var viewLight: Float? { viewTone.light }
+    var viewLight: gr_levels? { viewTone.light }
 
     /// 촬영 화면에 입힐 필름과 인화지 효과를 바꾼다.
     func showLook(of shot: ShotSettings) { viewTone.show(Look(shot)) }
@@ -37,7 +37,7 @@ final class PhotoDeveloper: @unchecked Sendable {
         var shown = Pixels(width: max(1, Int((area.width * scale).rounded())), height: max(1, Int((area.height * scale).rounded())))
         render(image.cropped(to: area), width: shown.width, height: shown.height, into: &shown.data,
                pixelBytes: 4, format: .RGBA8, colorSpace: Pixels.colorSpace)
-        if samplesBackdrop { viewTone.measure(shown) }
+        viewTone.measure(shown)
         viewTone.apply(to: &shown)
         guard let result = shown.makeImage() else { return nil }
         return Preview(image: result, visibleCrop: Frame.share(of: area, in: image.extent),
@@ -55,7 +55,9 @@ final class PhotoDeveloper: @unchecked Sendable {
         var source = LinearPixels(width: Int(upright.extent.width.rounded()), height: Int(upright.extent.height.rounded()))
         render(upright, width: source.width, height: source.height, into: &source.data,
                pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
-        let levels = source.levels
+        // 보통 사진은 화면과 같은 처리를 거쳤으므로 그대로 두고, RAW는 셔터를 누를 때 화면에서 본 밝기에 맞춘다.
+        let levels = source.levels, seen = shot.viewLight ?? gr_levels(middle: 0, high: 0)
+        let exposure = isRAW ? gr_match(seen, levels, input.usual) : gr_exposure(gain: input.usual, shoulder: 0)
 
         var focus = LensBlur.Focus(points: [Self.focus(of: info, area: Frame.share(of: area, in: extent))], diopters: info.diopters)
         var isBlurred = false
@@ -66,7 +68,7 @@ final class PhotoDeveloper: @unchecked Sendable {
             isBlurred = true
         }
         DevelopStep.enter(.look)
-        guard let developed = GREngine.develop(source, gain: input.gain * input.brightness, hdf: shot.usesHDF ? 1 : 0,
+        guard let developed = GREngine.develop(source, exposure: exposure, hdf: shot.usesHDF ? 1 : 0,
                                                 grain: Float(shot.grain) / 10, look: Look(shot))?.makeImage() else { return nil }
 
         DevelopStep.enter(.encode)
@@ -81,7 +83,7 @@ final class PhotoDeveloper: @unchecked Sendable {
             exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = shot.focal.rawValue // 잘라서 맞춘 화각
             // 임시: 찍은 사진을 보고 값을 정하려고 그때의 설정과 센서 값, 단계마다 걸린 시간을 남긴다.
             // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
-            // view는 찍는 순간 촬영 화면의 빛의 양의 중간값이다.
+            // view는 셔터를 누를 때 촬영 화면의 빛의 양의 중간값과 상위 1%, bend는 밝은 곳을 누른 정도다.
             // look은 필름과 버전이고 끄면 none, print는 인화지 효과다.
             // focus는 선명하게 남긴 곳(사진 안의 0~1 좌표), tap은 0이면 자동, 1이면 누른 물체를 놓침, 2면 따라감, 3이면 길게 눌러 고정함이다.
             // selfie는 앞면 카메라인지, dist는 초점까지의 거리로 어림한 값(m), points는 초점의 수다. 셀카에서 얼굴이 여럿이면 2 이상이다.
@@ -92,9 +94,9 @@ final class PhotoDeveloper: @unchecked Sendable {
             let model = lensBlur.status
             let look = shot.film.map { "\($0.rawValue)\(shot.version(of: $0) + 1)" } ?? "none"
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f mid %.3f high %.3f view %.3f model %.1f unit %d neural %.1f %.2f %.3f ",
+                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f bend %.2f mid %.3f high %.3f view %.3f %.3f model %.1f unit %d neural %.1f %.2f %.3f ",
                 info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int((shot.focal.blur * 100).rounded()) : 0, Double(shot.grain) / 10,
-                input.baseline, input.gain * input.brightness, levels.middle, levels.high, shot.viewLight ?? 0, model.seconds, model.unit?.rawValue ?? -1,
+                input.baseline, exposure.gain, exposure.shoulder, levels.middle, levels.high, seen.middle, seen.high, model.seconds, model.unit?.rawValue ?? -1,
                 model.neural.seconds, model.neural.pace, model.neural.difference)
                 + "look \(look) print \(shot.usesPrint ? 1 : 0) "
                 + String(format: "focus %.2f %.2f tap %d af %.2f smudge %d selfie %d dist %.2f points %d ",

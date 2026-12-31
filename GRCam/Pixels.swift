@@ -37,27 +37,27 @@ struct LinearPixels {
         data = Data(count: width * height * 8)
     }
 
-    /// 임시: 노출을 맞추는 데 참고하려고 초록의 중간값과 상위 1% 값을 어림한다.
-    var levels: (middle: Float, high: Float) {
+    /// 화면과 밝기를 맞추려고 초록의 중간값과 상위 1% 값을 어림한다.
+    var levels: gr_levels {
         let greens: [Float] = data.withUnsafeBytes { raw -> [Float] in
             let values = raw.bindMemory(to: Float16.self), step = max(1, width * height / 4096)
             return stride(from: 0, to: width * height, by: step).map { Float(values[$0 * 4 + 1]) }
         }.sorted()
-        guard !greens.isEmpty else { return (0, 0) }
-        return (greens[greens.count / 2], greens[greens.count * 99 / 100])
+        guard !greens.isEmpty else { return gr_levels(middle: 0, high: 0) }
+        return gr_levels(middle: greens[greens.count / 2], high: greens[greens.count * 99 / 100])
     }
 }
 
 /// gr_engine.c 래퍼. 색과 HDF의 계산은 모두 C 엔진에 있고 여기서는 행 단위 병렬 실행만 맡는다.
 enum GREngine {
     /// HDF와 리코의 색, 입자, 룩을 입힌다.
-    static func develop(_ source: LinearPixels, gain: Float, hdf: Float, grain: Float, look: Look?) -> Pixels? {
+    static func develop(_ source: LinearPixels, exposure: gr_exposure, hdf: Float, grain: Float, look: Look?) -> Pixels? {
         var result = Pixels(width: source.width, height: source.height)
         defer { withExtendedLifetime(look) {} } // 엔진이 포인터를 들고 있으므로 끝날 때까지 지워지지 않게 붙잡는다
         let succeeded = source.data.withUnsafeBytes { input in
             result.data.withUnsafeMutableBytes { output -> Bool in
                 guard let job = gr_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
-                                          gr_settings(gain: gain, hdf: hdf, sharpen: -1, grain: grain, look: look?.pointer),
+                                          gr_settings(gain: exposure.gain, shoulder: exposure.shoulder, hdf: hdf, sharpen: -1, grain: grain, look: look?.pointer),
                                           output.bindMemory(to: UInt8.self).baseAddress) else { return false }
                 defer { gr_destroy(job) }
                 for pass in 0..<gr_pass_count() {

@@ -369,12 +369,10 @@ final class CaptureService: NSObject, @unchecked Sendable {
         applyDefaults(to: device)
     }
 
-    /// 하이라이트 보호용 -0.3EV, 렌즈 얼룩 찾기, 카메라의 환산 화각.
+    /// 렌즈 얼룩 찾기와 카메라의 환산 화각. 노출은 아이폰의 자동 노출에 맡긴다.
     /// 카메라 줌을 쓰면 RAW를 찍을 때 앱이 종료되므로, 화각은 받은 이미지를 잘라서 맞춘다.
     private func applyDefaults(to device: AVCaptureDevice) {
         if (try? device.lockForConfiguration()) != nil {
-            let bias = min(max(-0.3, device.minExposureTargetBias), device.maxExposureTargetBias)
-            device.setExposureTargetBias(bias, completionHandler: nil)
             // 켜는 데 오래 걸려서 카메라를 시작하기 전에 켠다. 1분마다 한 번 확인한다.
             if #available(iOS 26.0, *), device.activeFormat.isCameraLensSmudgeDetectionSupported {
                 device.setCameraLensSmudgeDetectionEnabled(true, detectionInterval: CMTime(value: 60, timescale: 1))
