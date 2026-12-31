@@ -128,13 +128,13 @@ with tempfile.TemporaryDirectory() as name:
     library = folder / "view.so"
     subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-Wno-unknown-pragmas", app / "gr_engine.c", "-o", library, "-lm"], check=True)
     engine = ctypes.CDLL(str(library))
-    engine.gr_view_create.restype, engine.gr_view_create.argtypes = ctypes.c_void_p, [ctypes.c_float, ctypes.c_float, ctypes.c_void_p]
+    engine.gr_view_create.restype, engine.gr_view_create.argtypes = ctypes.c_void_p, [ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_void_p]
     engine.gr_view_run.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32]
     engine.gr_view_destroy.argtypes = [ctypes.c_void_p]
     engine.gr_light.restype, engine.gr_light.argtypes = ctypes.c_float, [ctypes.c_uint8]
 
-    def show(pixels, gain, shoulder=0.0):
-        view = engine.gr_view_create(gain, shoulder, None)
+    def show(pixels, gain, shoulder=0.0, fade=0.0):
+        view = engine.gr_view_create(gain, shoulder, fade, None)
         buffer = ctypes.create_string_buffer(pixels, len(pixels))
         engine.gr_view_run(view, buffer, len(pixels) // 4, 0, 1)
         engine.gr_view_destroy(view)
@@ -156,6 +156,11 @@ with tempfile.TemporaryDirectory() as name:
         worst = max(abs(line[i] - tone(srgb(i / 255) * gain)) for i in range(256) if gain >= 1 or srgb(i / 255) < 0.6)
         report(line == shown[1::4] == shown[2::4] and list(line) == sorted(line) and line[255] == 255 and worst < 2.5,
                f"촬영 화면 {gain}배: 회색은 회색, 흰색은 흰색, 사진과의 차이 최대 {worst:.1f}")
+    grays = bytes(v for i in range(256) for v in (i, i, i, 255))
+    lifted = show(grays, 1.0, fade=0.06)[0::4]
+    plain = show(grays, 1.0)[0::4]
+    report(lifted[0] > plain[0] + 10 and lifted[255] == 255 and list(lifted) == sorted(lifted) and all(a >= b for a, b in zip(lifted, plain)),
+           f"촬영 화면 fade: 그림자 들림({plain[0]}→{lifted[0]}), 흰색은 흰색, 역전 없음")
     red = show(bytes((200, 60, 60, 255)), 1.0)
     pure = [tone(srgb(v / 255)) for v in (200, 60, 60)]
     report(red[0] - red[1] < pure[0] - pure[1] and red[1] == red[2], "촬영 화면: 진한 색은 옅어짐")
@@ -204,7 +209,7 @@ with tempfile.TemporaryDirectory() as name:
             grays_out = [sum(w * v for w, v in zip((0.2126, 0.7152, 0.0722), apply(look, *[i / 255] * 3))) for i in range(256)]
             bent.append(min(b - a for a, b in zip(grays_out, grays_out[1:])))
             stepped.append(max(b - a for a, b in zip(grays_out, grays_out[1:])))
-            view = engine.gr_view_create(1.0, 0.0, look)
+            view = engine.gr_view_create(1.0, 0.0, 0.0, look)
             buffer = ctypes.create_string_buffer(seen, len(seen))
             engine.gr_view_run(view, buffer, len(seen) // 4, 0, 1)
             engine.gr_view_destroy(view)

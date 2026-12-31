@@ -13,6 +13,8 @@ final class PhotoDeveloper: @unchecked Sendable {
     }
 
     private static let previewLongEdge: CGFloat = 1440
+    /// RAW 사진의 하이라이트를 눌러 밝은 하늘이 날아가지 않게 하는 정도.
+    private static let highlight: Float = 0.3
 
     private let lensBlur = LensBlur()
     private let viewTone = ViewTone()
@@ -57,7 +59,7 @@ final class PhotoDeveloper: @unchecked Sendable {
                pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
         // RAW는 GR 기준 노출로 현상하고 밝은 하늘은 눌러 담는다. 보통 사진은 화면과 같은 처리를 거쳤으므로 밝기를 바꾸지 않는다.
         let levels = source.levels, seen = shot.viewLight ?? gr_levels(middle: 0, high: 0)
-        let exposure = gr_exposure(gain: input.usual, shoulder: isRAW ? ViewTone.shoulder : 0)
+        let exposure = gr_exposure(gain: input.usual, shoulder: isRAW ? Self.highlight : 0)
 
         var focus = LensBlur.Focus(points: [Self.focus(of: info, area: Frame.share(of: area, in: extent))], diopters: info.diopters)
         var isBlurred = false

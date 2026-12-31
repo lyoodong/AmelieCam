@@ -543,11 +543,11 @@ struct gr_view {
 
 float gr_light(uint8_t value) { return (float)srgb_decode(value / 255.0); }
 
-gr_view *gr_view_create(float gain, float shoulder, const gr_look *look) {
+gr_view *gr_view_create(float gain, float shoulder, float fade, const gr_look *look) {
     gr_view *view = malloc(sizeof *view);
     if (!view) return NULL;
     for (int i = 0; i < 256; i++) view->light[i] = gr_light((uint8_t)i);
-    for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)(tone(expose((float)i / VIEW_STEPS, gain, shoulder)) * 255 + 0.5f);
+    for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)((fade + (1 - fade) * tone(expose((float)i / VIEW_STEPS, gain, shoulder))) * 255 + 0.5f);
     view->has_look = look != NULL;
     for (int32_t i = 0; look && i < LUT_COUNT / 3; i++) {
         float *rgb = view->look + i * 3;

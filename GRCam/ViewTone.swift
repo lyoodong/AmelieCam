@@ -3,12 +3,13 @@ import Foundation
 /// 촬영 화면에 GR의 색과 고른 룩을 입힌다. 색의 계산은 gr_engine.c에 있다.
 final class ViewTone: @unchecked Sendable {
     private let lock = NSLock()
-    /// 아이폰이 처리한 영상을 GR 톤으로 보여 주는 고정 배율. 저장 사진과 똑같지는 않고 근사치다.
-    static let gain: Float = 1.46
-    /// 밝은 하늘이 하얗게 날아가지 않게 누르는 정도. 사진과 같은 값을 쓴다.
-    static let shoulder: Float = 0.3
+    /// 아이폰이 처리한 영상을 저장 사진의 GR 톤에 가깝게 보여 주는 값. 저장본과 프리뷰 3쌍을 맞춰서 정했다.
+    /// 아이폰이 밝게 보여 주는 영상을 저장 사진만큼 눌러(gain) 밝은 곳을 담고(shoulder) 그림자를 살짝 든다(fade). 똑같지는 않고 근사치다.
+    static let gain: Float = 0.83
+    static let shoulder: Float = 0.95
+    static let fade: Float = 0.06
 
-    private var view = gr_view_create(gain, shoulder, nil)
+    private var view = gr_view_create(gain, shoulder, fade, nil)
     private var levels: gr_levels?
 
     deinit { gr_view_destroy(view) }
@@ -47,6 +48,6 @@ final class ViewTone: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         gr_view_destroy(view)
-        view = gr_view_create(Self.gain, Self.shoulder, look?.pointer)
+        view = gr_view_create(Self.gain, Self.shoulder, Self.fade, look?.pointer)
     }
 }
