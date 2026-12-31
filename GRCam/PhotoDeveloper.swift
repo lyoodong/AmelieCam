@@ -89,15 +89,14 @@ final class PhotoDeveloper: @unchecked Sendable {
             // selfie는 앞면 카메라인지, dist는 초점까지의 거리로 어림한 값(m), points는 초점의 수다. 셀카에서 얼굴이 여럿이면 2 이상이다.
             // near와 far는 아이폰이 기록한 초점 거리의 범위(m), tof는 LiDAR로 잰 거리와 그 확신이다. 애플이 문서로 약속한 값은 아니고, 없으면 -1이다.
             // af는 초점이 잡힐 때까지 기다린 시간(초)이고, 1이 넘으면 잡지 못하고 찍은 것이다. smudge는 렌즈 얼룩이다.
-            // model은 첫 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, unit은 0이면 GPU, 1이면 CPU, 2면 뉴럴 엔진이다.
-            // neural은 뉴럴 엔진을 준비한 시간(초), 시험 그림을 계산한 시간(초), GPU와 다른 정도다. 시간이 음수면 LensBlur.NeuralReport를 본다.
+            // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
             let model = lensBlur.status
+            let seconds = model?.seconds ?? -1, usesCPU = model?.isCPU ?? false
             let look = shot.film.map { "\($0.rawValue)\(shot.version(of: $0) + 1)" } ?? "none"
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f bend %.2f mid %.3f high %.3f view %.3f %.3f model %.1f unit %d neural %.1f %.2f %.3f ",
+                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f bend %.2f mid %.3f high %.3f view %.3f %.3f model %.1f cpu %d ",
                 info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int((shot.focal.blur * 100).rounded()) : 0, Double(shot.grain) / 10,
-                input.baseline, exposure.gain, exposure.shoulder, levels.middle, levels.high, seen.middle, seen.high, model.seconds, model.unit?.rawValue ?? -1,
-                model.neural.seconds, model.neural.pace, model.neural.difference)
+                input.baseline, exposure.gain, exposure.shoulder, levels.middle, levels.high, seen.middle, seen.high, seconds, usesCPU ? 1 : 0)
                 + "look \(look) print \(shot.usesPrint ? 1 : 0) "
                 + String(format: "focus %.2f %.2f tap %d af %.2f smudge %d selfie %d dist %.2f points %d ",
                          focus.points[0].x, focus.points[0].y, info.focusSource.rawValue, info.focusWait, info.smudge,
