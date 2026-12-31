@@ -31,6 +31,8 @@ struct CameraLayout {
     let print: CGPoint
     /// 필름 스위치 줄. `Film.allCases`의 순서다.
     let films: [CGPoint]
+    /// 임시: RAW와 보통 사진을 비교하는 스위치.
+    let source: CGPoint
     let shutter: CGPoint
 
     /// `leading`은 다이내믹 아일랜드를 피하는 왼쪽 안전 영역, `aspect`는 사진의 가로÷세로.
@@ -58,5 +60,6 @@ struct CameraLayout {
         flip = CGPoint(x: film + half, y: album.y)
         print = CGPoint(x: film + Self.filmWidth / 2, y: focalSwitch.y)
         films = Film.allCases.indices.map { CGPoint(x: film + Self.filmWidth / 2, y: keys + CGFloat($0) * (Self.keySize + 8)) }
+        source = CGPoint(x: print.x, y: ((films.last?.y ?? keys) + album.y) / 2)
     }
 }

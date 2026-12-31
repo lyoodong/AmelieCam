@@ -179,6 +179,9 @@ final class CameraModel: ObservableObject {
         startCamera()
     }
 
+    /// 임시: RAW와 아이폰이 처리한 보통 사진을 비교한다.
+    func toggleRAW() { shot.usesRAW.toggle() }
+
     func toggleHDF() {
         shot.usesHDF.toggle()
         UserDefaults.standard.set(shot.usesHDF, forKey: Self.hdfKey)

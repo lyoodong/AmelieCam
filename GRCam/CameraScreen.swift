@@ -38,6 +38,7 @@ struct CameraScreen: View {
                     ForEach(Film.allCases.indices, id: \.self) { index in
                         filmSwitch(Film.allCases[index]).position(layout.films[index])
                     }
+                    sourceSwitch.position(layout.source)
                     focalSwitch.position(layout.focalSwitch)
                     gridToggle.position(layout.grid)
                     albumButton.position(layout.album)
@@ -122,6 +123,14 @@ struct CameraScreen: View {
         .disabled(model.status != .ready)
         .accessibilityLabel("하이라이트 확산 필터")
         .accessibilityValue(model.shot.usesHDF ? "켬" : "끔")
+    }
+
+    /// 임시: RAW와 아이폰이 처리한 보통 사진(ORIGIN)을 비교한다.
+    private var sourceSwitch: some View {
+        Button { model.toggleRAW() } label: { SourceSwitch(usesRAW: model.shot.usesRAW) }
+            .disabled(model.status != .ready)
+            .accessibilityLabel("사진 원본")
+            .accessibilityValue(model.shot.usesRAW ? "RAW" : "보통 사진")
     }
 
     private var grainSlider: some View {
@@ -372,6 +381,36 @@ private struct FocalSwitch: View {
         .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
         .contentShape(Capsule())
         .animation(.easeInOut(duration: 0.25), value: focal)
+    }
+}
+
+/// 임시: RAW와 ORIGIN을 오가는 토글 스위치. 어디를 눌러도 다른 쪽으로 넘어간다.
+private struct SourceSwitch: View {
+    let usesRAW: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            name("RAW", isOn: usesRAW)
+            name("ORIGIN", isOn: !usesRAW)
+        }
+        .frame(width: CameraLayout.filmWidth, height: 40)
+        .background {
+            Capsule()
+                .fill(.white.opacity(0.18))
+                .frame(width: 56, height: 32)
+                .offset(x: usesRAW ? -28.5 : 28.5)
+        }
+        .background(.white.opacity(0.07), in: Capsule())
+        .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
+        .contentShape(Capsule())
+        .animation(.easeInOut(duration: 0.25), value: usesRAW)
+    }
+
+    private func name(_ text: String, isOn: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .foregroundStyle(.white.opacity(isOn ? 1 : 0.5))
+            .frame(width: 57)
     }
 }
 

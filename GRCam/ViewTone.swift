@@ -4,7 +4,7 @@ import Foundation
 final class ViewTone: @unchecked Sendable {
     /// 영상의 빛에 곱하는 값. 아이폰은 영상의 밝기를 장면마다 다르게 바꿔서 저장하는 사진과 늘 같게 맞출 수는 없다.
     /// 아이폰 15 프로로 찍은 14장의 평균이고, 장면에 따라 사진이 화면보다 두 배쯤 밝거나 어둡다.
-    private static let gain: Float = 1.46
+    static let gain: Float = 1.46
 
     private let lock = NSLock()
     private var view = gr_view_create(gain * LinearPhoto.rawBrightness, nil)

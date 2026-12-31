@@ -161,7 +161,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         }
         isDelivered = false
 
-        let settings = makeSettings()
+        let settings = makeSettings(usesRAW: info.shot.usesRAW)
         settings.photoQualityPrioritization = .speed // 다중 프레임 합성·강한 샤프닝 최소화
         settings.flashMode = .off
         if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
@@ -181,9 +181,9 @@ final class CaptureService: NSObject, @unchecked Sendable {
         return max(0, 1 - device.lensPosition / infinity) / closest
     }
 
-    private func makeSettings() -> AVCapturePhotoSettings {
-        // 아이폰의 처리를 거치지 않은 RAW로 찍는다. 지원하지 않는 기기에서만 보통 사진으로 찍는다.
-        if let raw = photoOutput.availableRawPhotoPixelFormatTypes.first(where: {
+    private func makeSettings(usesRAW: Bool) -> AVCapturePhotoSettings {
+        // 아이폰의 처리를 거치지 않은 RAW로 찍는다. 지원하지 않는 기기이거나 껐을 때만 보통 사진으로 찍는다.
+        if usesRAW, let raw = photoOutput.availableRawPhotoPixelFormatTypes.first(where: {
             AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
         }) {
             return AVCapturePhotoSettings(rawPixelFormatType: raw)

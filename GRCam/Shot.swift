@@ -15,6 +15,8 @@ struct ShotSettings {
     var versions: [Film: Int] = [:]
     /// 인화지 효과. 흰색이 낮아지고 검정이 떠서 필름을 인화한 것처럼 보인다.
     var usesPrint = false
+    /// 임시: RAW로 찍는다. 끄면 아이폰이 처리한 보통 사진으로 찍어 RAW와 비교한다.
+    var usesRAW = true
     /// 앞면 카메라로 찍는다.
     var isSelfie = false
     /// 임시: 셔터를 누를 때 촬영 화면의 빛의 양. 화면의 밝기를 정하는 데 참고하려고 EXIF에 남긴다.
