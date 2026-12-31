@@ -14,7 +14,9 @@ struct ShotSettings {
     var versions: [Film: Int] = [:]
     /// 인화지 효과. 흰색이 낮아지고 검정이 떠서 필름을 인화한 것처럼 보인다.
     var usesPrint = false
-    /// 눌러서 초점을 맞춘 곳. 카메라 화면 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
+    /// 앞면 카메라로 찍는다.
+    var isSelfie = false
+    /// 눌러서 초점을 맞춘 곳. 센서 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
     var focus: CGPoint?
     /// 셔터를 누를 때 촬영 화면의 빛의 양. 저장한 사진과 견줘 화면의 밝기를 맞춘다.
     var viewLight: Float?
@@ -29,8 +31,9 @@ enum FocalLength: Int, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    /// 이 화각의 GR 렌즈(f/2.8)가 배경을 흐리는 정도. 1이면 35mm f/1.0 렌즈다.
-    var blur: Float { self == .mm28 ? 0.15 : 0.31 }
+    /// 이 화각의 풀프레임 f/1.4 렌즈가 배경을 흐리는 정도. 1이면 35mm f/1.0 렌즈다.
+    /// 초점 거리의 제곱에 비례하고 조리개값에 반비례한다: (화각 ÷ 35)² ÷ 1.4
+    var blur: Float { self == .mm28 ? 0.46 : 0.93 }
 }
 
 /// 가로 4:3, 세워 찍으면 3:4다. 센서와 같은 비율이라 GR의 3:2보다 위아래가 더 담긴다.

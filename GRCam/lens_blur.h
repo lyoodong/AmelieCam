@@ -19,7 +19,7 @@ void lb_shrink(const uint8_t *src, int32_t src_width, int32_t src_height,
 // depth: 같은 구도의 거리. 거리의 역수에 비례하고(가까울수록 크고 무한히 멀면 0) 단위는 상관없다.
 // focus: 선명해야 하는 곳. 여러 곳이면 그 사이의 거리도 모두 선명하다.
 // diopters: focus 가운데 가장 가까운 곳까지의 거리(m)의 역수. 멀리 맞출수록 덜 흐리다.
-// strength: 흐림의 세기. 1이면 35mm f/1.0 렌즈, 0.31이면 GR IIIx(40mm f/2.8), 0.15면 GR III(28mm f/2.8)와 같다.
+// strength: 흐림의 세기. 1이면 35mm f/1.0 렌즈, 0.93이면 40mm f/1.4, 0.46이면 28mm f/1.4다(모두 풀프레임).
 // subject: 초점이 맞은 물체를 255로 칠한 같은 구도의 그림. 거리와 상관없이 통째로 선명하다. 없으면 NULL.
 //          lb_destroy까지 살아 있어야 한다.
 lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,

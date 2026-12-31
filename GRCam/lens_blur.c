@@ -8,10 +8,10 @@
 // gr_engine.c와 같은 이유로 곱셈-덧셈 융합을 끈다.
 #pragma STDC FP_CONTRACT OFF
 
-enum { WORK_SIZE = 1024, TILE = 16, EDGE_RADIUS = 6, SUBJECT_BAND = 8, FOCUS_RADIUS = 14,
-    GAP_RADIUS = 8, SOLID_RADIUS = 4, PASS_COUNT = 2 };
+enum { WORK_SIZE = 1024, TILE = 16, REACH_TILES = 2, EDGE_RADIUS = 6, SUBJECT_BAND = 8, FOCUS_RADIUS = 14,
+    GAP_RADIUS = 8, SOLID_RADIUS = 4, DENSE_RADIUS = 8, PASS_COUNT = 2 };
 
-static const float MAX_BLUR = 0.013f;   // 가장 큰 흐림 원의 반지름. 긴 변에 대한 비율
+static const float MAX_BLUR = 0.03f;    // 가장 큰 흐림 원의 반지름. 긴 변에 대한 비율
 // strength가 1일 때, 거리의 역수가 1/m 벌어지면 커지는 흐림 원의 반지름. 긴 변에 대한 비율이고, 35mm f/1.0 렌즈와 같다.
 static const float BLUR_PER_DIOPTER = 0.017f;
 // 사진에서 가장 가까운 곳은 4m~25cm에 있다고 본다. 초점이 아주 멀면 초점 거리만으로 축척을 알 수 없다.
@@ -25,8 +25,10 @@ static const float GLINT = 0.75f;       // 하얗게 잘린 빛을 되살려 빛
 
 typedef struct {
     int32_t x, y;
-    float length;
+    float length, area; // area: 이 점 하나가 대신하는 픽셀 수
 } offset;
+
+static const float SAME_DEPTH = 0.04f;  // 거리가 이만큼 안에서 비슷하면 같은 물체로 본다
 
 struct lb_job {
     const uint16_t *src;
@@ -38,6 +40,7 @@ struct lb_job {
     const uint8_t *subject; // 초점이 맞은 물체. 없으면 NULL
     int32_t subject_width, subject_height;
     float *color;           // 축소한 선형 RGB
+    float *coarse;          // 위아래, 양옆과 평균 낸 RGB. 먼 이웃은 다섯에 하나만 읽으므로 이것을 쓴다
     float *depth, *circle;  // 다듬은 거리, 흐림 원의 반지름(축소 픽셀)
     float *slope, *base;    // 거리 = slope × 밝기 + base. 원본 크기에서 거리의 경계를 다시 만든다
     float *blurred;         // 흐린 RGB와, 앞의 흐린 것이 덮은 정도
@@ -295,6 +298,25 @@ static int close_gaps(lb_job *j, const float *subject) {
     return succeeded;
 }
 
+// 다섯에 하나만 읽어도 빠지는 픽셀이 없게, 위아래와 양옆을 미리 똑같이 섞는다. 물체와 배경은 섞지 않는다.
+static void soften(lb_job *j) {
+    static const int32_t CROSS[5][2] = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (int32_t y = 0; y < j->gh; y++) {
+        for (int32_t x = 0; x < j->gw; x++) {
+            const size_t i = (size_t)y * j->gw + x;
+            float sum[3] = {0, 0, 0}, total = 0;
+            for (int n = 0; n < 5; n++) {
+                const size_t s = (size_t)clampi(y + CROSS[n][1], 0, j->gh - 1) * j->gw + clampi(x + CROSS[n][0], 0, j->gw - 1);
+                const float apart = j->depth[s] - j->depth[i];
+                if (apart > SAME_DEPTH || apart < -SAME_DEPTH) continue;
+                for (int c = 0; c < 3; c++) sum[c] += j->color[s * 3 + c];
+                total += 1;
+            }
+            for (int c = 0; c < 3; c++) j->coarse[i * 3 + c] = sum[c] / total;
+        }
+    }
+}
+
 static int by_length(const void *a, const void *b) {
     const offset *p = a, *q = b;
     if (p->length != q->length) return p->length < q->length ? -1 : 1;
@@ -331,10 +353,11 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
     j->gh = (height + j->factor - 1) / j->factor;
     j->tw = (j->gw + TILE - 1) / TILE;
     j->th = (j->gh + TILE - 1) / TILE;
-    j->radius = minf(TILE - 1, MAX_BLUR * (float)(j->gw > j->gh ? j->gw : j->gh)); // 타일 하나를 넘지 않는다
+    j->radius = minf(REACH_TILES * TILE - 1, MAX_BLUR * (float)(j->gw > j->gh ? j->gw : j->gh)); // 살펴보는 타일을 넘지 않는다
     const size_t n = (size_t)j->gw * (size_t)j->gh, tiles = (size_t)j->tw * (size_t)j->th;
     const int32_t bound = (int32_t)j->radius + 1;
     j->color = malloc(n * 3 * sizeof(float));
+    j->coarse = malloc(n * 3 * sizeof(float));
     j->depth = malloc(n * sizeof(float));
     j->circle = malloc(n * sizeof(float));
     j->slope = malloc(n * sizeof(float));
@@ -344,7 +367,7 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
     j->offsets = malloc((size_t)(2 * bound + 1) * (size_t)(2 * bound + 1) * sizeof(offset));
     float *guide = malloc(n * sizeof(float)), *largest = calloc(tiles, sizeof(float));
     float *inside = calloc(n, sizeof(float)); // 축소한 subject
-    int ready = j->color && j->depth && j->circle && j->slope && j->base && j->blurred && j->reach && j->offsets &&
+    int ready = j->color && j->coarse && j->depth && j->circle && j->slope && j->base && j->blurred && j->reach && j->offsets &&
         guide && largest && inside;
 
     if (ready) {
@@ -410,18 +433,27 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
         }
         for (int32_t y = 0; y < j->th; y++)
             for (int32_t x = 0; x < j->tw; x++)
-                for (int32_t ny = clampi(y - 1, 0, j->th - 1); ny <= clampi(y + 1, 0, j->th - 1); ny++)
-                    for (int32_t nx = clampi(x - 1, 0, j->tw - 1); nx <= clampi(x + 1, 0, j->tw - 1); nx++) {
+                for (int32_t ny = clampi(y - REACH_TILES, 0, j->th - 1); ny <= clampi(y + REACH_TILES, 0, j->th - 1); ny++)
+                    for (int32_t nx = clampi(x - REACH_TILES, 0, j->tw - 1); nx <= clampi(x + REACH_TILES, 0, j->tw - 1); nx++) {
                         float *reach = j->reach + (size_t)y * j->tw + x;
                         *reach = maxf(*reach, largest[(size_t)ny * j->tw + nx]);
                     }
         for (int32_t y = -bound; y <= bound; y++) {
             for (int32_t x = -bound; x <= bound; x++) {
-                offset o = {x, y, __builtin_sqrtf((float)(x * x + y * y))};
-                if (o.length < j->radius + 0.5f) j->offsets[j->offset_count++] = o;
+                offset o = {x, y, __builtin_sqrtf((float)(x * x + y * y)), 1};
+                if (o.length >= j->radius + 0.5f) continue;
+                // 멀리서는 다섯에 하나만 읽는다. 평면을 십자 모양 다섯 점씩 빈틈없이 나누고, 묶음의 한가운데가 멀면 그 점만 읽는다.
+                const int32_t place = ((x + 2 * y) % 5 + 5) % 5;
+                const int32_t cx = x - (place == 1) + (place == 4), cy = y - (place == 2) + (place == 3);
+                if (cx * cx + cy * cy >= DENSE_RADIUS * DENSE_RADIUS) {
+                    if (place) continue;
+                    o.area = 5;
+                }
+                j->offsets[j->offset_count++] = o;
             }
         }
         qsort(j->offsets, (size_t)j->offset_count, sizeof(offset), by_length);
+        soften(j);
     }
     free(guide);
     free(largest);
@@ -434,6 +466,7 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
 void lb_destroy(lb_job *job) {
     if (!job) return;
     free(job->color);
+    free(job->coarse);
     free(job->depth);
     free(job->circle);
     free(job->slope);
@@ -467,8 +500,9 @@ static void gather_rows(const lb_job *j, int32_t first, int32_t last) {
                 if (circle > own) circle += (own - circle) * behind;
                 const float cover = clamp01(circle - o.length + 0.5f);
                 if (cover <= 0) continue;
-                const float size = maxf(circle, 0.56f), weight = cover / (size * size);
-                for (int c = 0; c < 3; c++) sum[c] += j->color[s * 3 + c] * weight;
+                const float size = maxf(circle, 0.56f), weight = cover * o.area / (size * size);
+                const float *color = (o.area > 1 ? j->coarse : j->color) + s * 3;
+                for (int c = 0; c < 3; c++) sum[c] += color[c] * weight;
                 total += weight;
                 front += weight * clamp01((j->depth[s] - depth) * 25 - 0.25f);
             }

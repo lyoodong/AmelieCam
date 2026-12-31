@@ -247,6 +247,19 @@ with tempfile.TemporaryDirectory() as name:
         report(sky > 0.78 and building > 0.7 and front < 0.4,
                f"먼 초점, 렌즈 오차 {diopters}: 하늘 {sky:.2f}, 먼 건물 {building:.2f}는 선명하고 바로 앞은 {front:.2f}로 흐림")
 
+    # 멀리 있는 작은 조명은 얼룩이나 줄무늬 없이 고른 원으로 번져야 한다. 멀리서는 다섯에 하나만 읽으므로 확인한다.
+    width, height = 1000, 400
+    depth.write_bytes(b"".join(struct.pack("<f", 1.0 if x < 25 else 0.05) for _ in range(40) for x in range(100)))
+    dark = gray_row([0.01] * width)
+    source.write_bytes(b"".join(gray_row([60.0 if x == 700 and y == 200 else 0.01 for x in range(width)]) if y == 200 else dark for y in range(height)))
+    shown = blur(width, height, depth, (100, 40), 0.1, 0.5, DIOPTERS=2, STRENGTH=0.93)
+    near = {(x, y): struct.unpack_from("<e", shown, ((200 + y) * width + 700 + x) * 8)[0] - 0.01 for y in range(-40, 41) for x in range(-40, 41)}
+    brightest = max(near.values())
+    radius = math.sqrt(sum(v > brightest * 0.4 for v in near.values()) / math.pi)
+    disc = [v for (x, y), v in near.items() if math.hypot(x, y) < radius - 4]
+    uneven = swing(disc) / (sum(disc) / len(disc))
+    report(18 < radius < 32 and uneven < 0.05, f"먼 조명: 반지름 {radius:.0f}픽셀의 원으로 번지고, 안의 밝기 차이 {uneven * 100:.0f}%")
+
     # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 물체를 주면 먼 곳에서도 그 안은 원본 그대로여야 한다.
     depth.write_bytes(b"".join(struct.pack("<f", 5.0 if x < 20 else 1.0) for _ in range(30) for x in range(40)))
     subject = folder / "subject.gray"
