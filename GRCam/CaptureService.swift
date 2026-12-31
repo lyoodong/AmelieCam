@@ -17,6 +17,8 @@ struct CaptureInfo {
     var diopters: Float = 0
     /// 셔터를 누르고 초점이 잡힐 때까지 기다린 시간(초).
     var focusWait = 0.0
+    /// 눌러서 고른 물체를 찍는 순간까지 따라가고 있었으면 true.
+    var isFollowing = false
     /// 렌즈에 얼룩이 있으면 1, 없으면 0, 아이폰이 아직 모르거나 알려 주지 않으면 -1.
     var smudge = -1
 }
@@ -63,6 +65,13 @@ final class CaptureService: NSObject, @unchecked Sendable {
     /// 누르지 않았을 때 렌즈가 보는 곳.
     private static let center = CGPoint(x: 0.5, y: 0.5)
     private var focusPoint = center
+    /// 눌러서 고른 물체가 지금 있는 곳. 센서 기준 0~1 좌표이고, 누르지 않았으면 nil.
+    private var subject: CGPoint?
+    private let tracker = SubjectTracker()
+    /// 물체를 따라가고 있으면 true.
+    private var isFollowing = false
+    /// 누를 때마다 바뀐다. 전에 따라가던 물체의 소식을 걸러 낸다.
+    private var followID = 0
     /// 렌즈에 마지막으로 초점을 맡긴 때.
     private var focusedAt = DispatchTime.now()
     /// 셔터를 누른 뒤부터 촬영이 끝날 때까지 true. 그동안 들어온 초점 요청은 끝난 뒤에 처리한다.
@@ -89,6 +98,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
 
     func stop() {
         sessionQueue.async { [self] in
+            forgetSubject()
             if session.isRunning { session.stopRunning() }
         }
     }
@@ -123,6 +133,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
             connection.videoRotationAngle = info.angle
         }
         pending = info
+        pending.shot.focus = subject // 초점을 기다리는 동안에도 물체는 움직인다
+        pending.isFollowing = isFollowing
         if let device = input?.device {
             lockFocus(of: device)
             pending.lensPosition = device.lensPosition
@@ -163,10 +175,66 @@ final class CaptureService: NSObject, @unchecked Sendable {
             : AVCapturePhotoSettings()
     }
 
-    /// `point`는 센서 기준 0~1 좌표(좌상단 원점).
-    func focus(at point: CGPoint) {
+    /// 누른 물체에 초점을 맞추고 따라간다. `point`는 영상 기준 0~1 좌표(좌상단 원점), `area`는 사진에 담기는 영역이다.
+    func focus(at point: CGPoint, within area: CGRect) {
+        whenIdle { [self] in
+            forgetSubject()
+            subject = sensorPoint(point)
+            setPointOfInterest(sensorPoint(point), monitorChanges: false)
+            isFollowing = true
+            let id = followID
+            tracker.follow(point, within: area) { [weak self] event in
+                guard let self else { return }
+                sessionQueue.async { self.subjectChanged(event, id: id) }
+            }
+        }
+    }
+
+    private func subjectChanged(_ event: SubjectTracker.Event, id: Int) {
+        guard id == followID else { return }
+        switch event {
+        case .moved(let point):
+            let place = sensorPoint(point)
+            subject = place
+            // 손떨림에는 렌즈를 움직이지 않고, 초점 영역의 3할보다 많이 벗어나면 다시 맞춘다. 찍는 중에는 그대로 둔다.
+            if !isCapturing, abs(place.x - focusPoint.x) > Self.focusWidth * 0.3 || abs(place.y - focusPoint.y) > Self.focusWidth * 0.4 {
+                setPointOfInterest(place, monitorChanges: false)
+            }
+        case .lost:
+            // 마지막 자리에 두고, 구도가 크게 바뀌면 한가운데로 되돌린다.
+            stopFollowing(id: id) { [self] in setPointOfInterest(subject ?? Self.center, monitorChanges: true) }
+        case .left:
+            stopFollowing(id: id) { [self] in
+                forgetSubject()
+                setPointOfInterest(Self.center, monitorChanges: false)
+            }
+        }
+    }
+
+    /// 찍는 중이면 끝난 뒤에 처리한다. 그사이 다른 곳을 눌렀으면 그쪽을 따른다.
+    private func stopFollowing(id: Int, then change: @escaping () -> Void) {
+        isFollowing = false
+        guard isCapturing else { return change() }
+        guard postponedFocus == nil else { return }
+        postponedFocus = { [self] in if id == followID { change() } }
+    }
+
+    /// 영상과 센서의 좌표를 서로 바꾼다. 셀카 영상은 센서를 위아래로 뒤집은 모습이다(반 바퀴 돌린 뒤 거울처럼 뒤집음).
+    private func sensorPoint(_ point: CGPoint) -> CGPoint {
+        input?.device.position == .front ? CGPoint(x: point.x, y: 1 - point.y) : point
+    }
+
+    private func forgetSubject() {
+        tracker.stop()
+        followID += 1
+        isFollowing = false
+        subject = nil
+    }
+
+    /// 초점을 바꾸는 일은 찍는 중이면 끝난 뒤로 미룬다.
+    private func whenIdle(_ change: @escaping () -> Void) {
         sessionQueue.async { [self] in
-            setPointOfInterest(point, monitorChanges: true)
+            if isCapturing { postponedFocus = change } else { change() }
         }
     }
 
@@ -240,10 +308,6 @@ final class CaptureService: NSObject, @unchecked Sendable {
     }
 
     private func setPointOfInterest(_ point: CGPoint, monitorChanges: Bool) {
-        guard !isCapturing else {
-            postponedFocus = { [self] in setPointOfInterest(point, monitorChanges: monitorChanges) }
-            return
-        }
         guard let device = input?.device, (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
         focusPoint = point
@@ -263,6 +327,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private func startFocus() {
         isCapturing = false
         postponedFocus = nil
+        forgetSubject()
         setPointOfInterest(Self.center, monitorChanges: false)
     }
 
@@ -272,7 +337,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         // 아이폰은 얼굴을 먼저 찾는데, 잘라 낸 바깥의 얼굴도 잡아서 사진 속 어디에도 초점이 맞지 않게 된다. 그래서 끈다.
         // 셀카에서는 찍는 사람이 피사체이므로 켜 두고, 다른 곳을 누르면 끈다.
         device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
-        device.isFaceDrivenAutoFocusEnabled = device.position == .front && focusPoint == Self.center
+        device.isFaceDrivenAutoFocusEnabled = device.position == .front && subject == nil
         if #available(iOS 26.0, *), device.isFocusRectOfInterestSupported {
             let least = device.minFocusRectOfInterestSize // 이보다 작으면 앱이 종료된다
             let width = max(Self.focusWidth, least.width), height = max(Self.focusWidth * 4 / 3, least.height)
@@ -306,9 +371,11 @@ final class CaptureService: NSObject, @unchecked Sendable {
         focusedAt = .now()
     }
 
-    /// 구도가 크게 바뀌면 탭한 초점을 풀고 중앙으로 되돌린다.
+    /// 눌러서 고른 초점을 풀고 한가운데로 되돌린다. 누르지 않았으면 아무것도 하지 않는다.
     func resetFocus() {
-        sessionQueue.async { [self] in
+        whenIdle { [self] in
+            guard subject != nil else { return }
+            forgetSubject()
             setPointOfInterest(Self.center, monitorChanges: false)
         }
     }
@@ -318,6 +385,7 @@ extension CaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        tracker.update(buffer)
         onFrame?(CIImage(cvPixelBuffer: buffer), equivalent)
     }
 }

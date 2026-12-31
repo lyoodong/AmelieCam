@@ -16,9 +16,9 @@ struct ShotSettings {
     var usesPrint = false
     /// 앞면 카메라로 찍는다.
     var isSelfie = false
-    /// 눌러서 초점을 맞춘 곳. 센서 전체 기준 0~1 좌표이고, 누르지 않았으면 nil.
+    /// 눌러서 고른 물체가 찍는 순간 있던 곳. 센서 전체 기준 0~1 좌표이고, 누르지 않았으면 nil. CaptureService가 찍을 때 채운다.
     var focus: CGPoint?
-    /// 셔터를 누를 때 촬영 화면의 빛의 양. 저장한 사진과 견줘 화면의 밝기를 맞춘다.
+    /// 임시: 셔터를 누를 때 촬영 화면의 빛의 양. 화면의 밝기를 정하는 데 참고하려고 EXIF에 남긴다.
     var viewLight: Float?
 
     func version(of film: Film) -> Int { versions[film] ?? film.versionCount - 1 }

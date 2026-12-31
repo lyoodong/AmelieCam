@@ -30,9 +30,6 @@ final class PhotoDeveloper: @unchecked Sendable {
     /// 촬영 화면에 입힐 필름과 인화지 효과를 바꾼다.
     func showLook(of shot: ShotSettings) { viewTone.show(Look(shot)) }
 
-    /// 촬영 화면의 밝기를 켜진 카메라에 맞춘다.
-    func use(isSelfie: Bool) { viewTone.use(isSelfie: isSelfie) }
-
     /// 저장 사진과 같은 구도로 자르고 색을 입힌다. HDF와 입자, 배경 흐림은 찍은 뒤에만 입힌다. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
     func preview(_ image: CIImage, equivalent: CGFloat, focal: FocalLength, samplesBackdrop: Bool) -> Preview? {
         let area = Frame.area(in: image.extent, equivalent: equivalent, focal: focal)
@@ -59,7 +56,6 @@ final class PhotoDeveloper: @unchecked Sendable {
         render(upright, width: source.width, height: source.height, into: &source.data,
                pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
         let levels = source.levels
-        if isRAW, let seen = shot.viewLight { viewTone.learn(view: seen, photo: input.gain * levels.middle, isSelfie: shot.isSelfie) }
 
         var focus = LensBlur.Focus(points: [Self.focus(of: info, area: Self.share(of: area, in: extent))], diopters: info.diopters)
         var isBlurred = false
@@ -87,8 +83,9 @@ final class PhotoDeveloper: @unchecked Sendable {
             // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
             // view는 찍는 순간 촬영 화면의 빛의 양의 중간값이다.
             // look은 필름과 버전이고 끄면 none, print는 인화지 효과다.
-            // focus는 선명하게 남긴 곳(사진 안의 0~1 좌표), tap은 눌러서 정했는지다. 렌즈가 본 곳은 EXIF의 SubjectArea에 있다.
+            // focus는 선명하게 남긴 곳(사진 안의 0~1 좌표), tap은 0이면 누르지 않음, 1이면 누른 물체를 놓침, 2면 찍을 때까지 따라감이다.
             // selfie는 앞면 카메라인지, dist는 초점까지의 거리로 어림한 값(m), points는 초점의 수다. 셀카에서 얼굴이 여럿이면 2 이상이다.
+            // near와 far는 아이폰이 기록한 초점 거리의 범위(m), tof는 LiDAR로 잰 거리와 그 확신이다. 애플이 문서로 약속한 값은 아니고, 없으면 -1이다.
             // af는 초점이 잡힐 때까지 기다린 시간(초)이고, 1이 넘으면 잡지 못하고 찍은 것이다. smudge는 렌즈 얼룩이다.
             // model은 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, cpu는 GPU 대신 CPU로 돌렸는지다.
             let model = lensBlur.status
@@ -100,8 +97,9 @@ final class PhotoDeveloper: @unchecked Sendable {
                 input.baseline, input.gain * input.brightness, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0)
                 + "look \(look) print \(shot.usesPrint ? 1 : 0) "
                 + String(format: "focus %.2f %.2f tap %d af %.2f smudge %d selfie %d dist %.2f points %d ",
-                         focus.points[0].x, focus.points[0].y, shot.focus == nil ? 0 : 1, info.focusWait, info.smudge,
-                         shot.isSelfie ? 1 : 0, 1 / max(focus.diopters, 0.01), focus.points.count) + DevelopStep.timings
+                         focus.points[0].x, focus.points[0].y, shot.focus == nil ? 0 : info.isFollowing ? 2 : 1, info.focusWait, info.smudge,
+                         shot.isSelfie ? 1 : 0, 1 / max(focus.diopters, 0.01), focus.points.count)
+                + Self.appleFocus(in: metadata) + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil
@@ -111,6 +109,14 @@ final class PhotoDeveloper: @unchecked Sendable {
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         return context.heifRepresentation(of: result, format: .RGBA8, colorSpace: Pixels.colorSpace, options: [quality: 0.94])
             ?? context.jpegRepresentation(of: result, colorSpace: Pixels.colorSpace, options: [quality: 0.94])
+    }
+
+    /// 임시: 앱이 어림한 거리와 견주려고 아이폰이 기록한 초점 거리를 읽는다.
+    private static func appleFocus(in metadata: [String: Any]) -> String {
+        let notes = metadata[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any] ?? [:]
+        let range = (notes["12"] as? [NSNumber] ?? []).map(\.doubleValue).sorted()
+        let depth = (notes["56"] as? NSNumber)?.intValue ?? -1, confidence = (notes["61"] as? NSNumber)?.intValue ?? -1
+        return String(format: "near %.2f far %.2f tof %d %d ", range.first ?? -1, range.last ?? -1, depth, confidence)
     }
 
     private static func orientation(turns: Int) -> CGImagePropertyOrientation {

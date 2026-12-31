@@ -130,7 +130,6 @@ final class CameraModel: ObservableObject {
 
     func deactivate() {
         isActive = false
-        shot.focus = nil // 다시 켜지면 렌즈도 한가운데부터 본다
         service.stop()
     }
 
@@ -159,10 +158,7 @@ final class CameraModel: ObservableObject {
 
     func select(_ focal: FocalLength) {
         // 28mm에서 누른 곳이 40mm 사진의 바깥일 수 있다.
-        if shot.focus != nil {
-            service.resetFocus()
-            shot.focus = nil
-        }
+        service.resetFocus()
         show(focal)
         if !shot.isSelfie { UserDefaults.standard.set(focal.rawValue, forKey: Self.focalKey) }
     }
@@ -177,9 +173,7 @@ final class CameraModel: ObservableObject {
         guard status == .ready, !isBusy else { return }
         status = .starting
         shot.isSelfie.toggle()
-        shot.focus = nil
         show(shot.isSelfie ? .mm28 : FocalLength(rawValue: UserDefaults.standard.integer(forKey: Self.focalKey)) ?? .mm40)
-        developer.use(isSelfie: shot.isSelfie)
         startCamera()
     }
 
@@ -230,10 +224,8 @@ final class CameraModel: ObservableObject {
 
     /// 초점을 맞췄으면 true.
     func focus(at location: CGPoint) -> Bool {
-        guard status == .ready, var point = preview.imagePoint(at: location) else { return false }
-        if shot.isSelfie { point.y = 1 - point.y } // 셀카 화면은 센서를 위아래로 뒤집은 모습이다(반 바퀴 돌린 뒤 거울처럼 뒤집음)
-        service.focus(at: point)
-        shot.focus = point
+        guard status == .ready, let (point, area) = preview.imagePoint(at: location) else { return false }
+        service.focus(at: point, within: area)
         return true
     }
 
@@ -259,10 +251,7 @@ final class CameraModel: ObservableObject {
         if let subjectObserver { NotificationCenter.default.removeObserver(subjectObserver) }
         subjectObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: device, queue: .main
-        ) { [weak self, service] _ in
-            service.resetFocus()
-            DispatchQueue.main.async { self?.shot.focus = nil }
-        }
+        ) { [service] _ in service.resetFocus() }
     }
 
     /// 배경색을 뽑을 때마다 촬영 정보도 새로 읽는다. 카메라가 쉬는 동안에는 읽지 않는다.
