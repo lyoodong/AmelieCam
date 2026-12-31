@@ -20,6 +20,8 @@ final class CameraModel: ObservableObject {
     /// 이 앱으로 찍은 사진. 최신순.
     @Published private(set) var photos = PhotoStore.all()
     @Published var message: String?
+    /// 길게 눌러 초점과 노출을 고정했으면 true. 화면을 다시 누르면 풀린다.
+    @Published private(set) var isLocked = false
     /// 렌즈를 닦으라는 알림을 띄우는 동안 true.
     @Published private(set) var showsSmudge = false
     private var isSmudged = false
@@ -123,7 +125,7 @@ final class CameraModel: ObservableObject {
     }
 
     private func startCamera() {
-        service.start(isSelfie: shot.isSelfie) { [weak self] result in
+        service.start(isSelfie: shot.isSelfie, focal: shot.focal) { [weak self] result in
             DispatchQueue.main.async { self?.cameraChanged(result) }
         }
     }
@@ -157,9 +159,8 @@ final class CameraModel: ObservableObject {
     }
 
     func select(_ focal: FocalLength) {
-        // 28mm에서 누른 곳이 40mm 사진의 바깥일 수 있다.
-        service.resetFocus()
         show(focal)
+        service.show(focal)
         if !shot.isSelfie { UserDefaults.standard.set(focal.rawValue, forKey: Self.focalKey) }
     }
 
@@ -173,6 +174,7 @@ final class CameraModel: ObservableObject {
         guard status == .ready, !isBusy else { return }
         status = .starting
         shot.isSelfie.toggle()
+        isLocked = false // 다른 카메라에는 고정한 값을 옮길 수 없다
         show(shot.isSelfie ? .mm28 : FocalLength(rawValue: UserDefaults.standard.integer(forKey: Self.focalKey)) ?? .mm40)
         startCamera()
     }
@@ -222,10 +224,18 @@ final class CameraModel: ObservableObject {
         return true
     }
 
+    /// 누른 물체에 초점을 맞춘다. 길게 누르면(`locks`) 초점과 노출을 고정하고, 고정한 뒤에 짧게 누르면 풀고 자동으로 돌아간다.
     /// 초점을 맞췄으면 true.
-    func focus(at location: CGPoint) -> Bool {
-        guard status == .ready, let (point, area) = preview.imagePoint(at: location) else { return false }
-        service.focus(at: point, within: area)
+    func focus(at location: CGPoint, locks: Bool) -> Bool {
+        guard status == .ready else { return false }
+        if isLocked, !locks {
+            isLocked = false
+            service.unlock()
+            return false
+        }
+        guard let point = preview.imagePoint(at: location) else { return false }
+        isLocked = locks
+        service.focus(at: point, locks: locks)
         return true
     }
 
@@ -251,7 +261,7 @@ final class CameraModel: ObservableObject {
         if let subjectObserver { NotificationCenter.default.removeObserver(subjectObserver) }
         subjectObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: device, queue: .main
-        ) { [service] _ in service.resetFocus() }
+        ) { [service] _ in service.sceneChanged() }
     }
 
     /// 배경색을 뽑을 때마다 촬영 정보도 새로 읽는다. 카메라가 쉬는 동안에는 읽지 않는다.
@@ -277,6 +287,7 @@ final class CameraModel: ObservableObject {
         // 센서는 가로이므로 가로로 먼저 바로 세우고, 세로로 들었으면 현상할 때 마저 돌린다.
         captureAngle = angle == 180 ? 180 : 0
         uprightTurns = (Int((angle - captureAngle) / 90) % 4 + 4) % 4
+        service.turn((Int(angle / 90) % 4 + 4) % 4)
     }
 
     private func finish(_ outcome: Result<SavedPhoto, DevelopError>, thumbnail: UIImage?) {

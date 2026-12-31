@@ -2,6 +2,18 @@ import AudioToolbox
 import AVFoundation
 import CoreImage
 
+/// 초점을 정한 방법. 값은 EXIF에 남긴다.
+enum FocusSource: Int {
+    /// 장면의 주된 물체. 셀카에서는 얼굴이다.
+    case auto
+    /// 누른 물체를 놓쳐서 마지막으로 본 자리.
+    case lost
+    /// 누른 물체를 따라감.
+    case following
+    /// 길게 눌러 고정함.
+    case locked
+}
+
 /// 찍는 순간의 설정과 카메라 상태.
 struct CaptureInfo {
     var shot = ShotSettings()
@@ -17,8 +29,9 @@ struct CaptureInfo {
     var diopters: Float = 0
     /// 셔터를 누르고 초점이 잡힐 때까지 기다린 시간(초).
     var focusWait = 0.0
-    /// 눌러서 고른 물체를 찍는 순간까지 따라가고 있었으면 true.
-    var isFollowing = false
+    /// 초점을 맞춘 곳. 센서 전체 기준 0~1 좌표다.
+    var focus = CGPoint(x: 0.5, y: 0.5)
+    var focusSource = FocusSource.auto
     /// 렌즈에 얼룩이 있으면 1, 없으면 0, 아이폰이 아직 모르거나 알려 주지 않으면 -1.
     var smudge = -1
 }
@@ -62,16 +75,18 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private static let focusPatience = 1.0
     /// 렌즈에 새 초점을 맡긴 뒤 움직이기 시작할 때까지의 여유(초).
     private static let focusDelay = 0.3
-    /// 누르지 않았을 때 렌즈가 보는 곳.
     private static let center = CGPoint(x: 0.5, y: 0.5)
+    /// 렌즈가 보는 곳. 센서 기준 0~1 좌표다.
     private var focusPoint = center
-    /// 눌러서 고른 물체가 지금 있는 곳. 센서 기준 0~1 좌표이고, 누르지 않았으면 nil.
+    private var focusSource = FocusSource.auto
+    /// 눌러서 고른 물체가 지금 있는 곳. 센서 기준이고, 누르지 않았거나 사진 밖으로 나갔으면 nil.
     private var subject: CGPoint?
     private let tracker = SubjectTracker()
-    /// 물체를 따라가고 있으면 true.
-    private var isFollowing = false
-    /// 누를 때마다 바뀐다. 전에 따라가던 물체의 소식을 걸러 낸다.
-    private var followID = 0
+    /// 초점을 새로 정할 때마다 바뀐다. 전에 맡긴 일의 소식을 걸러 낸다.
+    private var focusID = 0
+    /// 길게 눌러 고정한 렌즈 위치와 노출. 앨범에 다녀오면 다시 맞춘다.
+    private var held: (lens: Float, duration: CMTime, iso: Float)?
+    private var focal = FocalLength.mm40
     /// 렌즈에 마지막으로 초점을 맡긴 때.
     private var focusedAt = DispatchTime.now()
     /// 셔터를 누른 뒤부터 촬영이 끝날 때까지 true. 그동안 들어온 초점 요청은 끝난 뒤에 처리한다.
@@ -79,15 +94,17 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private var postponedFocus: (() -> Void)?
 
     /// 앞면이나 뒷면 카메라를 켠다. 다른 쪽이 켜져 있으면 바꾼다.
-    func start(isSelfie: Bool, completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
+    func start(isSelfie: Bool, focal: FocalLength, completion: @escaping (Result<AVCaptureDevice, Error>) -> Void) {
         sessionQueue.async { [self] in
             do {
                 let position: AVCaptureDevice.Position = isSelfie ? .front : .back
                 let isNew = input?.device.position != position
                 if isNew { try configure(position) }
+                self.focal = focal
+                tracker.look(within: area)
                 if isNew || !session.isRunning {
                     if !session.isRunning { session.startRunning() }
-                    startFocus()
+                    startFocus(isNewCamera: isNew)
                 }
                 completion(.success(input!.device))
             } catch {
@@ -98,7 +115,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
 
     func stop() {
         sessionQueue.async { [self] in
-            forgetSubject()
+            tracker.stop()
+            if focusSource == .locked, held == nil { holdLens() } // 고정하자마자 떠났다
             if session.isRunning { session.stopRunning() }
         }
     }
@@ -115,11 +133,11 @@ final class CaptureService: NSObject, @unchecked Sendable {
     }
 
     /// 카메라의 반셔터처럼, 렌즈가 멈추면 이어서 부른다. `deadline`이 지나면 멈추지 않았어도 부른다.
-    private func whenFocused(by deadline: DispatchTime, then action: @escaping () -> Void) {
+    private func whenFocused(by deadline: DispatchTime, exposed: Bool = false, then action: @escaping () -> Void) {
         let now = DispatchTime.now()
         guard session.isRunning, let device = input?.device, now < deadline,
-              device.isAdjustingFocus || now < focusedAt + Self.focusDelay else { return action() }
-        sessionQueue.asyncAfter(deadline: now + 0.02) { [self] in whenFocused(by: deadline, then: action) }
+              device.isAdjustingFocus || exposed && device.isAdjustingExposure || now < focusedAt + Self.focusDelay else { return action() }
+        sessionQueue.asyncAfter(deadline: now + 0.02) { [self] in whenFocused(by: deadline, exposed: exposed, then: action) }
     }
 
     private func take(_ info: CaptureInfo) {
@@ -133,8 +151,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
             connection.videoRotationAngle = info.angle
         }
         pending = info
-        pending.shot.focus = subject // 초점을 기다리는 동안에도 물체는 움직인다
-        pending.isFollowing = isFollowing
+        pending.focus = subject ?? focusPoint // 초점을 기다리는 동안에도 물체는 움직인다
+        pending.focusSource = focusSource
         if let device = input?.device {
             lockFocus(of: device)
             pending.lensPosition = device.lensPosition
@@ -175,60 +193,111 @@ final class CaptureService: NSObject, @unchecked Sendable {
             : AVCapturePhotoSettings()
     }
 
-    /// 누른 물체에 초점을 맞추고 따라간다. `point`는 영상 기준 0~1 좌표(좌상단 원점), `area`는 사진에 담기는 영역이다.
-    func focus(at point: CGPoint, within area: CGRect) {
+    // MARK: - 초점을 맞출 곳
+
+    /// 누른 물체에 초점을 맞추고 따라간다. `point`는 영상 기준 0~1 좌표(좌상단 원점)다.
+    /// `locks`면 초점과 노출이 잡힌 뒤 고정한다. 그 뒤에는 구도를 바꿔도 `unlock`을 부를 때까지 그대로다.
+    func focus(at point: CGPoint, locks: Bool) {
         whenIdle { [self] in
-            forgetSubject()
+            clearFocus()
+            focusSource = locks ? .locked : .following
             subject = sensorPoint(point)
-            setPointOfInterest(sensorPoint(point), monitorChanges: false)
-            isFollowing = true
-            let id = followID
-            tracker.follow(point, within: area) { [weak self] event in
-                guard let self else { return }
-                sessionQueue.async { self.subjectChanged(event, id: id) }
+            setPointOfInterest(sensorPoint(point))
+            tracker.follow(point, report: makeReport())
+            guard locks else { return }
+            let id = focusID
+            whenFocused(by: .now() + Self.focusPatience, exposed: true) { [self] in
+                if id == focusID { holdLens() }
             }
+        }
+    }
+
+    /// 길게 눌러 고정한 초점을 풀고 자동으로 돌아간다.
+    func unlock() {
+        whenIdle { [self] in focusAutomatically() }
+    }
+
+    /// 화각이 바뀌어도 초점은 그대로 둔다. 초점이 사진 밖에 놓였을 때만 자동으로 돌아간다.
+    func show(_ focal: FocalLength) {
+        sessionQueue.async { [self] in
+            self.focal = focal
+            tracker.look(within: area)
+            // 따라가던 물체가 밖으로 나갔는지는 tracker가 알려 준다.
+            guard focusSource == .auto || focusSource == .lost, !area.contains(sensorPoint(focusPoint)) else { return }
+            whenIdle { [self] in focusAutomatically() }
+        }
+    }
+
+    /// 영상을 똑바로 세우려면 시계 방향으로 90도씩 몇 번 돌려야 하는지 알린다.
+    func turn(_ turns: Int) { tracker.turn(turns) }
+
+    /// 물체를 놓친 뒤 구도가 크게 바뀌면 자동으로 돌아간다.
+    func sceneChanged() {
+        whenIdle { [self] in
+            if focusSource == .lost { focusAutomatically() }
+        }
+    }
+
+    /// 장면의 주된 물체를 찾아 맞춘다. 셀카에서는 아이폰이 얼굴을 찾는다.
+    private func focusAutomatically() {
+        clearFocus()
+        setPointOfInterest(Self.center)
+        if input?.device.position == .back { tracker.search(report: makeReport()) }
+    }
+
+    private func clearFocus() {
+        tracker.stop()
+        focusID += 1
+        focusSource = .auto
+        subject = nil
+        held = nil
+    }
+
+    private func makeReport() -> (SubjectTracker.Event) -> Void {
+        let id = focusID
+        return { [weak self] event in
+            guard let self else { return }
+            sessionQueue.async { self.subjectChanged(event, id: id) }
         }
     }
 
     private func subjectChanged(_ event: SubjectTracker.Event, id: Int) {
-        guard id == followID else { return }
+        guard id == focusID else { return }
         switch event {
+        case .found(let point):
+            // 밝기는 장면 전체로 재던 대로 두고 렌즈만 옮긴다.
+            let place = sensorPoint(point)
+            if !isCapturing, isAway(place, by: 1) { setPointOfInterest(place, exposes: false) }
         case .moved(let point):
+            // 손떨림에는 렌즈를 움직이지 않고, 초점 영역의 3할보다 많이 벗어나면 다시 맞춘다. 찍는 중에는 그대로 둔다.
             let place = sensorPoint(point)
             subject = place
-            // 손떨림에는 렌즈를 움직이지 않고, 초점 영역의 3할보다 많이 벗어나면 다시 맞춘다. 찍는 중에는 그대로 둔다.
-            if !isCapturing, abs(place.x - focusPoint.x) > Self.focusWidth * 0.3 || abs(place.y - focusPoint.y) > Self.focusWidth * 0.4 {
-                setPointOfInterest(place, monitorChanges: false)
-            }
+            if !isCapturing, focusSource == .following, isAway(place, by: 0.3) { setPointOfInterest(place) }
+        case .lost where focusSource == .locked:
+            break // 렌즈는 고정돼 있다. 마지막 자리를 선명하게 둔다
+        case .left where focusSource == .locked:
+            subject = nil
+            focusPoint = Self.center
         case .lost:
-            // 마지막 자리에 두고, 구도가 크게 바뀌면 한가운데로 되돌린다.
-            stopFollowing(id: id) { [self] in setPointOfInterest(subject ?? Self.center, monitorChanges: true) }
+            // 마지막 자리에 두고, 구도가 크게 바뀌면 자동으로 돌아간다.
+            focusSource = .lost
+            settle(id: id) { [self] in setPointOfInterest(subject ?? Self.center, monitorChanges: true) }
         case .left:
-            stopFollowing(id: id) { [self] in
-                forgetSubject()
-                setPointOfInterest(Self.center, monitorChanges: false)
-            }
+            focusSource = .lost
+            settle(id: id) { [self] in focusAutomatically() }
         }
     }
 
+    /// 렌즈가 보는 곳에서 초점 영역의 `share`배보다 많이 떨어져 있으면 true.
+    private func isAway(_ place: CGPoint, by share: CGFloat) -> Bool {
+        abs(place.x - focusPoint.x) > Self.focusWidth * share || abs(place.y - focusPoint.y) > Self.focusWidth * 4 / 3 * share
+    }
+
     /// 찍는 중이면 끝난 뒤에 처리한다. 그사이 다른 곳을 눌렀으면 그쪽을 따른다.
-    private func stopFollowing(id: Int, then change: @escaping () -> Void) {
-        isFollowing = false
+    private func settle(id: Int, then change: @escaping () -> Void) {
         guard isCapturing else { return change() }
         guard postponedFocus == nil else { return }
-        postponedFocus = { [self] in if id == followID { change() } }
-    }
-
-    /// 영상과 센서의 좌표를 서로 바꾼다. 셀카 영상은 센서를 위아래로 뒤집은 모습이다(반 바퀴 돌린 뒤 거울처럼 뒤집음).
-    private func sensorPoint(_ point: CGPoint) -> CGPoint {
-        input?.device.position == .front ? CGPoint(x: point.x, y: 1 - point.y) : point
-    }
-
-    private func forgetSubject() {
-        tracker.stop()
-        followID += 1
-        isFollowing = false
-        subject = nil
+        postponedFocus = { [self] in if id == focusID { change() } }
     }
 
     /// 초점을 바꾸는 일은 찍는 중이면 끝난 뒤로 미룬다.
@@ -236,6 +305,17 @@ final class CaptureService: NSObject, @unchecked Sendable {
         sessionQueue.async { [self] in
             if isCapturing { postponedFocus = change } else { change() }
         }
+    }
+
+    /// 영상과 센서의 좌표를 서로 바꾼다. 셀카 영상은 센서를 위아래로 뒤집은 모습이다(반 바퀴 돌린 뒤 거울처럼 뒤집음).
+    private func sensorPoint(_ point: CGPoint) -> CGPoint {
+        input?.device.position == .front ? CGPoint(x: point.x, y: 1 - point.y) : point
+    }
+
+    /// 영상에서 사진에 담기는 영역(0~1).
+    private var area: CGRect {
+        let whole = CGRect(x: 0, y: 0, width: 4000, height: 3000)
+        return Frame.share(of: Frame.area(in: whole, equivalent: equivalent, focal: focal), in: whole)
     }
 
     // MARK: - 구성
@@ -307,13 +387,14 @@ final class CaptureService: NSObject, @unchecked Sendable {
         videoQueue.sync { equivalent = 18 / tan(halfFOV) }
     }
 
-    private func setPointOfInterest(_ point: CGPoint, monitorChanges: Bool) {
+    /// `exposes`가 false면 밝기는 재던 대로 둔다.
+    private func setPointOfInterest(_ point: CGPoint, exposes: Bool = true, monitorChanges: Bool = false) {
         guard let device = input?.device, (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
         focusPoint = point
         aim(device)
         // 기본값도 한가운데다. 같은 값이라도 다시 넣으면 밝기를 재는 방식이 달라질 수 있어 바뀔 때만 넣는다.
-        if device.exposurePointOfInterest != point, device.isExposurePointOfInterestSupported,
+        if exposes, device.exposurePointOfInterest != point || device.exposureMode != .continuousAutoExposure, device.isExposurePointOfInterestSupported,
            device.isExposureModeSupported(.continuousAutoExposure) {
             device.exposurePointOfInterest = point
             device.exposureMode = .continuousAutoExposure
@@ -321,14 +402,31 @@ final class CaptureService: NSObject, @unchecked Sendable {
         device.isSubjectAreaChangeMonitoringEnabled = monitorChanges
     }
 
-    // MARK: - 렌즈. 카메라처럼 작은 한 점에 맞추고, 셔터를 누르면 고정한다.
+    // MARK: - 렌즈. 작은 한 곳에 맞추고, 셔터를 누르면 찍는 동안 고정한다.
 
-    /// 누르지 않았을 때 렌즈가 사진 한가운데를 보게 한다. 카메라가 새로 켜질 때마다 부른다.
-    private func startFocus() {
+    /// 카메라가 켜질 때마다 부른다. 길게 눌러 고정한 초점은 카메라를 바꾸지 않는 한 그대로 둔다.
+    private func startFocus(isNewCamera: Bool) {
         isCapturing = false
         postponedFocus = nil
-        forgetSubject()
-        setPointOfInterest(Self.center, monitorChanges: false)
+        guard focusSource == .locked, !isNewCamera, let held, let device = input?.device,
+              (try? device.lockForConfiguration()) != nil else { return focusAutomatically() }
+        defer { device.unlockForConfiguration() }
+        focusID += 1
+        subject = nil
+        focusPoint = Self.center
+        if device.isLockingFocusWithCustomLensPositionSupported { device.setFocusModeLocked(lensPosition: held.lens, completionHandler: nil) }
+        if device.isExposureModeSupported(.custom) {
+            device.setExposureModeCustom(duration: held.duration, iso: held.iso, completionHandler: nil)
+        }
+    }
+
+    /// 지금의 초점과 노출을 고정한다.
+    private func holdLens() {
+        guard let device = input?.device, (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+        held = (device.lensPosition, device.exposureDuration, device.iso)
+        if device.isFocusModeSupported(.locked) { device.focusMode = .locked }
+        if device.isExposureModeSupported(.locked) { device.exposureMode = .locked }
     }
 
     /// 렌즈가 `focusPoint`를 계속 따라가게 한다. `device`를 잠근 채 부른다.
@@ -337,7 +435,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         // 아이폰은 얼굴을 먼저 찾는데, 잘라 낸 바깥의 얼굴도 잡아서 사진 속 어디에도 초점이 맞지 않게 된다. 그래서 끈다.
         // 셀카에서는 찍는 사람이 피사체이므로 켜 두고, 다른 곳을 누르면 끈다.
         device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
-        device.isFaceDrivenAutoFocusEnabled = device.position == .front && subject == nil
+        device.isFaceDrivenAutoFocusEnabled = device.position == .front && focusSource == .auto
         if #available(iOS 26.0, *), device.isFocusRectOfInterestSupported {
             let least = device.minFocusRectOfInterestSize // 이보다 작으면 앱이 종료된다
             let width = max(Self.focusWidth, least.width), height = max(Self.focusWidth * 4 / 3, least.height)
@@ -364,20 +462,11 @@ final class CaptureService: NSObject, @unchecked Sendable {
             self.postponedFocus = nil
             return postponedFocus()
         }
-        guard let device = input?.device, device.isFocusModeSupported(.continuousAutoFocus),
+        guard focusSource != .locked, let device = input?.device, device.isFocusModeSupported(.continuousAutoFocus),
               (try? device.lockForConfiguration()) != nil else { return }
         device.focusMode = .continuousAutoFocus
         device.unlockForConfiguration()
         focusedAt = .now()
-    }
-
-    /// 눌러서 고른 초점을 풀고 한가운데로 되돌린다. 누르지 않았으면 아무것도 하지 않는다.
-    func resetFocus() {
-        whenIdle { [self] in
-            guard subject != nil else { return }
-            forgetSubject()
-            setPointOfInterest(Self.center, monitorChanges: false)
-        }
     }
 }
 

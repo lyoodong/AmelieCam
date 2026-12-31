@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 /// 셔터를 누르는 순간의 설정. 처리 중에 바꿔도 이미 찍은 사진에는 영향이 없다.
@@ -16,8 +17,6 @@ struct ShotSettings {
     var usesPrint = false
     /// 앞면 카메라로 찍는다.
     var isSelfie = false
-    /// 눌러서 고른 물체가 찍는 순간 있던 곳. 센서 전체 기준 0~1 좌표이고, 누르지 않았으면 nil. CaptureService가 찍을 때 채운다.
-    var focus: CGPoint?
     /// 임시: 셔터를 누를 때 촬영 화면의 빛의 양. 화면의 밝기를 정하는 데 참고하려고 EXIF에 남긴다.
     var viewLight: Float?
 
@@ -48,6 +47,22 @@ enum Frame {
         let height = min((width / aspect).rounded(), extent.height)
         return CGRect(x: extent.minX + ((extent.width - width) / 2).rounded(.down),
                       y: extent.minY + ((extent.height - height) / 2).rounded(.down), width: width, height: height)
+    }
+
+    /// 전체에서 차지하는 자리(0~1, 좌상단 원점). Core Image는 원점이 좌하단이다.
+    static func share(of area: CGRect, in extent: CGRect) -> CGRect {
+        CGRect(x: (area.minX - extent.minX) / extent.width, y: (extent.maxY - area.maxY) / extent.height,
+               width: area.width / extent.width, height: area.height / extent.height)
+    }
+
+    /// 시계 방향으로 90도씩 `turns`번 돌리는 방향.
+    static func orientation(turns: Int) -> CGImagePropertyOrientation {
+        switch turns {
+        case 1: .right
+        case 2: .down
+        case 3: .left
+        default: .up
+        }
     }
 }
 

@@ -42,16 +42,16 @@ final class PreviewView: UIView {
         CATransaction.commit()
     }
 
-    /// 뷰 좌표를 크롭 전 프리뷰 이미지의 0~1 좌표로 바꾼다. 화면에 보이는 영역도 같은 좌표로 돌려준다. 아직 이미지가 없으면 nil.
-    func imagePoint(at location: CGPoint) -> (point: CGPoint, area: CGRect)? {
+    /// 뷰 좌표를 크롭 전 프리뷰 이미지의 0~1 좌표로 바꾼다. 아직 이미지가 없으면 nil.
+    func imagePoint(at location: CGPoint) -> CGPoint? {
         guard let current, bounds.width > 0, bounds.height > 0 else { return nil }
         let width = CGFloat(current.image.width), height = CGFloat(current.image.height)
         let scale = max(bounds.width / width, bounds.height / height)
         let area = CGRect(x: bounds.midX - width * scale / 2, y: bounds.midY - height * scale / 2,
                           width: width * scale, height: height * scale)
         let crop = current.visibleCrop
-        return (CGPoint(x: crop.minX + (location.x - area.minX) / area.width * crop.width,
-                        y: crop.minY + (location.y - area.minY) / area.height * crop.height), crop)
+        return CGPoint(x: crop.minX + (location.x - area.minX) / area.width * crop.width,
+                       y: crop.minY + (location.y - area.minY) / area.height * crop.height)
     }
 }
 

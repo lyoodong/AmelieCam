@@ -6,6 +6,10 @@ struct CameraScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var focusMark: CGPoint?
     @State private var focusID = 0
+    /// 촬영 화면을 누르고 있는 곳.
+    @GestureState private var pressed: CGPoint? = nil
+    /// 길게 눌러 이미 고정했으면 true. 손을 떼는 것을 짧게 누른 것으로 세지 않는다.
+    @State private var didHold = false
     @State private var showsAlbum = false
     /// 버전을 고르는 중인 필름.
     @State private var choosing: Film?
@@ -177,33 +181,51 @@ struct CameraScreen: View {
                 }
             }
             .overlay(alignment: .top) {
-                if model.showsSmudge {
-                    Text("렌즈를 닦아 주세요")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.black.opacity(0.6), in: Capsule())
-                        .padding(.top, 12)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
+                VStack(spacing: 8) {
+                    if model.isLocked { Notice(text: "초점·노출 고정") }
+                    if model.showsSmudge { Notice(text: "렌즈를 닦아 주세요") }
                 }
+                .padding(.top, 12)
+                .allowsHitTesting(false)
             }
             .animation(.easeOut(duration: 0.3), value: model.showsSmudge)
+            .animation(.easeOut(duration: 0.2), value: model.isLocked)
             .frame(width: layout.photo.width, height: layout.photo.height)
             .background(.black) // 찍는 순간 배경색이 비치지 않게
             .clipShape(RoundedRectangle(cornerRadius: 2))
             .contentShape(Rectangle())
-            .onTapGesture { location in
-                guard model.focus(at: location) else { return }
-                focusMark = location
-                focusID += 1
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($pressed) { value, pressed, _ in pressed = Self.isStill(value) ? value.startLocation : nil }
+                    .onEnded { value in
+                        if !didHold, Self.isStill(value) { focus(at: value.startLocation, locks: false) }
+                    }
+            )
+            .task(id: pressed) {
+                didHold = false
+                guard let pressed, (try? await Task.sleep(for: .seconds(0.5))) != nil else { return }
+                didHold = true
+                focus(at: pressed, locks: true)
             }
             .task(id: focusID) {
                 guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
                 withAnimation(.easeOut(duration: 0.2)) { focusMark = nil }
             }
             .position(x: layout.photo.midX, y: layout.photo.midY)
+    }
+
+    /// 손가락이 거의 움직이지 않았으면 true.
+    private static func isStill(_ value: DragGesture.Value) -> Bool {
+        abs(value.translation.width) < 12 && abs(value.translation.height) < 12
+    }
+
+    private func focus(at location: CGPoint, locks: Bool) {
+        guard model.focus(at: location, locks: locks) else {
+            focusMark = nil
+            return
+        }
+        focusMark = location
+        focusID += 1
     }
 
     @ViewBuilder
@@ -308,6 +330,21 @@ struct CameraScreen: View {
             .buttonStyle(ShutterStyle())
             .disabled(model.status != .ready || model.isBusy)
             .accessibilityLabel("촬영") // 버튼 모양이 글자를 그리지 않으므로 따로 알려 준다
+    }
+}
+
+/// 촬영 화면 위쪽에 뜨는 짧은 알림.
+private struct Notice: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.6), in: Capsule())
+            .transition(.opacity)
     }
 }
 

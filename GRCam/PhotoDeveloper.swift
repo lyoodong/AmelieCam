@@ -40,7 +40,7 @@ final class PhotoDeveloper: @unchecked Sendable {
         if samplesBackdrop { viewTone.measure(shown) }
         viewTone.apply(to: &shown)
         guard let result = shown.makeImage() else { return nil }
-        return Preview(image: result, visibleCrop: Self.share(of: area, in: image.extent),
+        return Preview(image: result, visibleCrop: Frame.share(of: area, in: image.extent),
                        backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
     }
 
@@ -51,16 +51,16 @@ final class PhotoDeveloper: @unchecked Sendable {
         guard let input = isRAW ? LinearPhoto(raw: photoData) : LinearPhoto(processed: photoData) else { return nil }
         let extent = input.image.extent, area = Frame.area(in: extent, equivalent: info.equivalent, focal: shot.focal)
         // GR처럼 든 방향대로 세워서 저장한다.
-        let upright = input.image.cropped(to: area).oriented(Self.orientation(turns: info.uprightTurns))
+        let upright = input.image.cropped(to: area).oriented(Frame.orientation(turns: info.uprightTurns))
         var source = LinearPixels(width: Int(upright.extent.width.rounded()), height: Int(upright.extent.height.rounded()))
         render(upright, width: source.width, height: source.height, into: &source.data,
                pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
         let levels = source.levels
 
-        var focus = LensBlur.Focus(points: [Self.focus(of: info, area: Self.share(of: area, in: extent))], diopters: info.diopters)
+        var focus = LensBlur.Focus(points: [Self.focus(of: info, area: Frame.share(of: area, in: extent))], diopters: info.diopters)
         var isBlurred = false
         if let blurred = lensBlur.apply(to: source, gain: input.gain, focus: focus, strength: shot.focal.blur,
-                                        selfie: shot.isSelfie ? (shot.focal, shot.focus != nil) : nil) {
+                                        selfie: shot.isSelfie ? (shot.focal, info.focusSource != .auto) : nil) {
             source = blurred.pixels
             focus = blurred.focus
             isBlurred = true
@@ -83,7 +83,7 @@ final class PhotoDeveloper: @unchecked Sendable {
             // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
             // view는 찍는 순간 촬영 화면의 빛의 양의 중간값이다.
             // look은 필름과 버전이고 끄면 none, print는 인화지 효과다.
-            // focus는 선명하게 남긴 곳(사진 안의 0~1 좌표), tap은 0이면 누르지 않음, 1이면 누른 물체를 놓침, 2면 찍을 때까지 따라감이다.
+            // focus는 선명하게 남긴 곳(사진 안의 0~1 좌표), tap은 0이면 자동, 1이면 누른 물체를 놓침, 2면 따라감, 3이면 길게 눌러 고정함이다.
             // selfie는 앞면 카메라인지, dist는 초점까지의 거리로 어림한 값(m), points는 초점의 수다. 셀카에서 얼굴이 여럿이면 2 이상이다.
             // near와 far는 아이폰이 기록한 초점 거리의 범위(m), tof는 LiDAR로 잰 거리와 그 확신이다. 애플이 문서로 약속한 값은 아니고, 없으면 -1이다.
             // af는 초점이 잡힐 때까지 기다린 시간(초)이고, 1이 넘으면 잡지 못하고 찍은 것이다. smudge는 렌즈 얼룩이다.
@@ -97,7 +97,7 @@ final class PhotoDeveloper: @unchecked Sendable {
                 input.baseline, input.gain * input.brightness, levels.middle, levels.high, shot.viewLight ?? 0, seconds, usesCPU ? 1 : 0)
                 + "look \(look) print \(shot.usesPrint ? 1 : 0) "
                 + String(format: "focus %.2f %.2f tap %d af %.2f smudge %d selfie %d dist %.2f points %d ",
-                         focus.points[0].x, focus.points[0].y, shot.focus == nil ? 0 : info.isFollowing ? 2 : 1, info.focusWait, info.smudge,
+                         focus.points[0].x, focus.points[0].y, info.focusSource.rawValue, info.focusWait, info.smudge,
                          shot.isSelfie ? 1 : 0, 1 / max(focus.diopters, 0.01), focus.points.count)
                 + Self.appleFocus(in: metadata) + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
@@ -119,24 +119,9 @@ final class PhotoDeveloper: @unchecked Sendable {
         return String(format: "near %.2f far %.2f tof %d %d ", range.first ?? -1, range.last ?? -1, depth, confidence)
     }
 
-    private static func orientation(turns: Int) -> CGImagePropertyOrientation {
-        switch turns {
-        case 1: .right
-        case 2: .down
-        case 3: .left
-        default: .up
-        }
-    }
-
-    /// 전체에서 차지하는 자리(0~1, 좌상단 원점). Core Image는 원점이 좌하단이다.
-    private static func share(of area: CGRect, in extent: CGRect) -> CGRect {
-        CGRect(x: (area.minX - extent.minX) / extent.width, y: (extent.maxY - area.maxY) / extent.height,
-               width: area.width / extent.width, height: area.height / extent.height)
-    }
-
-    /// 렌즈가 초점을 맞춘 곳을, 잘라서 세운 사진의 좌표로 바꾼다. 누르지 않았으면 렌즈도 한가운데를 본다.
+    /// 렌즈가 초점을 맞춘 곳을, 잘라서 세운 사진의 좌표로 바꾼다.
     private static func focus(of info: CaptureInfo, area: CGRect) -> CGPoint {
-        let point = info.shot.focus ?? CGPoint(x: 0.5, y: 0.5)
+        let point = info.focus
         let turned = info.angle == 180 ? CGPoint(x: 1 - point.x, y: 1 - point.y) : point
         var result = CGPoint(x: (turned.x - area.minX) / area.width, y: (turned.y - area.minY) / area.height)
         for _ in 0..<info.uprightTurns { result = CGPoint(x: 1 - result.y, y: result.x) }
