@@ -351,12 +351,12 @@ final class CaptureService: NSObject, @unchecked Sendable {
                 session.addOutput(videoOutput)
             }
             if let connection = videoOutput.connection(with: .video) {
-                // 촬영 화면이 가로라서 뒷면은 센서 방향 그대로 쓴다. 앞면 센서는 거꾸로 놓여 있고, 화면은 거울처럼 보여 준다.
+                // 촬영 화면이 가로라서 뒷면은 센서 방향 그대로 쓴다. 앞면 센서는 거꾸로 놓여 있어 돌려 세우고, 거울처럼 뒤집지는 않아 저장본과 좌우가 같다.
                 let isFront = position == .front, angle: CGFloat = isFront ? 180 : 0
                 if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
                 if connection.isVideoMirroringSupported {
                     connection.automaticallyAdjustsVideoMirroring = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
-                    connection.isVideoMirrored = isFront
+                    connection.isVideoMirrored = false
                 }
             }
             // 저장하는 사진은 뒤집지 않는다. 글자가 바로 읽히고 아이폰 기본 카메라의 처음 설정과 같다.
