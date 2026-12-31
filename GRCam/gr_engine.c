@@ -42,7 +42,6 @@ struct gr_job {
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 static inline float maxf(float a, float b) { return a > b ? a : b; }
-static inline float minf(float a, float b) { return a < b ? a : b; }
 static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
 static inline float smooth(float lo, float hi, float v) {
     const float t = clamp01((v - lo) / (hi - lo));
@@ -138,15 +137,6 @@ static inline float expose(float v, float gain, float shoulder) {
     return scaled + (maxf(v, scaled) - scaled) * smooth(0.6f, 1, v);
 }
 
-gr_exposure gr_match(gr_levels shown, gr_levels photo, float usual) {
-    if (!(shown.middle > 0.002f && photo.middle > 0.0002f && shown.high >= shown.middle && photo.high >= photo.middle))
-        return (gr_exposure){usual, 0};
-    // 곱하고 누른 결과 gv / (1 + sgv)가 중간값과 상위 1%에서 모두 화면과 같아지는 g와 s다.
-    const float wanted = shown.middle / shown.high, given = photo.middle / photo.high;
-    const float bend = minf(maxf((wanted - given) / maxf(1 - given, 0.05f), 0), 0.5f);
-    const float gain = shown.middle / (photo.middle * (1 - bend));
-    return (gr_exposure){minf(maxf(gain, 0.2f), 8), bend / shown.middle};
-}
 
 void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last) {
     for (size_t i = (size_t)first * (size_t)width; i < (size_t)last * (size_t)width; i++) {
@@ -553,11 +543,11 @@ struct gr_view {
 
 float gr_light(uint8_t value) { return (float)srgb_decode(value / 255.0); }
 
-gr_view *gr_view_create(float gain, const gr_look *look) {
+gr_view *gr_view_create(float gain, float shoulder, const gr_look *look) {
     gr_view *view = malloc(sizeof *view);
     if (!view) return NULL;
     for (int i = 0; i < 256; i++) view->light[i] = gr_light((uint8_t)i);
-    for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)(tone(expose((float)i / VIEW_STEPS, gain, 0)) * 255 + 0.5f);
+    for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)(tone(expose((float)i / VIEW_STEPS, gain, shoulder)) * 255 + 0.5f);
     view->has_look = look != NULL;
     for (int32_t i = 0; look && i < LUT_COUNT / 3; i++) {
         float *rgb = view->look + i * 3;

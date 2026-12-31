@@ -37,7 +37,7 @@ final class PhotoDeveloper: @unchecked Sendable {
         var shown = Pixels(width: max(1, Int((area.width * scale).rounded())), height: max(1, Int((area.height * scale).rounded())))
         render(image.cropped(to: area), width: shown.width, height: shown.height, into: &shown.data,
                pixelBytes: 4, format: .RGBA8, colorSpace: Pixels.colorSpace)
-        viewTone.measure(shown)
+        if samplesBackdrop { viewTone.measure(shown) }
         viewTone.apply(to: &shown)
         guard let result = shown.makeImage() else { return nil }
         return Preview(image: result, visibleCrop: Frame.share(of: area, in: image.extent),
@@ -55,9 +55,9 @@ final class PhotoDeveloper: @unchecked Sendable {
         var source = LinearPixels(width: Int(upright.extent.width.rounded()), height: Int(upright.extent.height.rounded()))
         render(upright, width: source.width, height: source.height, into: &source.data,
                pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
-        // 보통 사진은 화면과 같은 처리를 거쳤으므로 그대로 두고, RAW는 셔터를 누를 때 화면에서 본 밝기에 맞춘다.
+        // RAW는 GR 기준 노출로 현상하고 밝은 하늘은 눌러 담는다. 보통 사진은 화면과 같은 처리를 거쳤으므로 밝기를 바꾸지 않는다.
         let levels = source.levels, seen = shot.viewLight ?? gr_levels(middle: 0, high: 0)
-        let exposure = isRAW ? gr_match(seen, levels, input.usual) : gr_exposure(gain: input.usual, shoulder: 0)
+        let exposure = gr_exposure(gain: input.usual, shoulder: isRAW ? ViewTone.shoulder : 0)
 
         var focus = LensBlur.Focus(points: [Self.focus(of: info, area: Frame.share(of: area, in: extent))], diopters: info.diopters)
         var isBlurred = false
@@ -83,7 +83,7 @@ final class PhotoDeveloper: @unchecked Sendable {
             exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] = shot.focal.rawValue // 잘라서 맞춘 화각
             // 임시: 찍은 사진을 보고 값을 정하려고 그때의 설정과 센서 값, 단계마다 걸린 시간을 남긴다.
             // base는 RAW의 기준 노출(EV), mid와 high는 곱하기 전 빛의 양의 중간값과 상위 1%다.
-            // view는 셔터를 누를 때 촬영 화면의 빛의 양의 중간값과 상위 1%, bend는 밝은 곳을 누른 정도다.
+            // view는 셔터를 누를 때 촬영 화면의 빛의 양의 중간값과 상위 1%, bend는 밝은 곳을 누른 정도다. 화면 추종은 쓰지 않고 참고용으로만 남긴다.
             // look은 필름과 버전이고 끄면 none, print는 인화지 효과다.
             // focus는 선명하게 남긴 곳(사진 안의 0~1 좌표), tap은 0이면 자동, 1이면 누른 물체를 놓침, 2면 따라감, 3이면 길게 눌러 고정함이다.
             // selfie는 앞면 카메라인지, dist는 초점까지의 거리로 어림한 값(m), points는 초점의 수다. 셀카에서 얼굴이 여럿이면 2 이상이다.

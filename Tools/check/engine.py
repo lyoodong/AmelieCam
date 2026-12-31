@@ -128,13 +128,13 @@ with tempfile.TemporaryDirectory() as name:
     library = folder / "view.so"
     subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-Wno-unknown-pragmas", app / "gr_engine.c", "-o", library, "-lm"], check=True)
     engine = ctypes.CDLL(str(library))
-    engine.gr_view_create.restype, engine.gr_view_create.argtypes = ctypes.c_void_p, [ctypes.c_float, ctypes.c_void_p]
+    engine.gr_view_create.restype, engine.gr_view_create.argtypes = ctypes.c_void_p, [ctypes.c_float, ctypes.c_float, ctypes.c_void_p]
     engine.gr_view_run.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32]
     engine.gr_view_destroy.argtypes = [ctypes.c_void_p]
     engine.gr_light.restype, engine.gr_light.argtypes = ctypes.c_float, [ctypes.c_uint8]
 
-    def show(pixels, gain):
-        view = engine.gr_view_create(gain, None)
+    def show(pixels, gain, shoulder=0.0):
+        view = engine.gr_view_create(gain, shoulder, None)
         buffer = ctypes.create_string_buffer(pixels, len(pixels))
         engine.gr_view_run(view, buffer, len(pixels) // 4, 0, 1)
         engine.gr_view_destroy(view)
@@ -160,28 +160,19 @@ with tempfile.TemporaryDirectory() as name:
     pure = [tone(srgb(v / 255)) for v in (200, 60, 60)]
     report(red[0] - red[1] < pure[0] - pure[1] and red[1] == red[2], "촬영 화면: 진한 색은 옅어짐")
 
-    # 사진을 화면에서 본 밝기에 맞춘다. (화면의 중간값·상위 1%, 사진의 중간값·상위 1%)
-    class Levels(ctypes.Structure):
-        _fields_ = [("middle", ctypes.c_float), ("high", ctypes.c_float)]
-
-    class Exposure(ctypes.Structure):
-        _fields_ = [("gain", ctypes.c_float), ("shoulder", ctypes.c_float)]
-
-    engine.gr_match.restype, engine.gr_match.argtypes = Exposure, [Levels, Levels, ctypes.c_float]
-    for text, seen, photo in (("밝은 하늘과 그늘", (0.195, 0.80), (0.073, 0.463)), ("사진이 더 밝음", (0.102, 0.50), (0.201, 0.784)),
-                              ("밤의 등", (0.02, 0.90), (0.008, 0.90)), ("고른 벽", (0.30, 0.33), (0.20, 0.22)), ("하늘이 가득 참", (0.21, 1.0), (0.167, 1.099))):
-        got = engine.gr_match(Levels(*seen), Levels(*photo), 1)
-        steps = [i / 64 for i in range(65)]
-        source.write_bytes(gray_row([v for v in (*photo, *steps) for _ in range(16)]) * 16)
-        width = 16 * (len(steps) + 2)
-        line = [render(width, 16, got.gain, shoulder=got.shoulder)[(8 * width + i * 16 + 8) * 4 + 1] for i in range(len(steps) + 2)]
-        wanted = [tone(v) for v in seen]
-        # 흩뜨린 반올림 때문에 1까지는 뒤집힐 수 있다. 센서가 가득 차 가는 곳은 흰색으로 남기느라 화면보다 조금 밝다.
-        ordered = all(a <= b + 1 for a, b in zip(line[2:], line[3:]))
-        report(abs(line[0] - wanted[0]) < 2 and line[1] < wanted[1] + 12 and ordered and line[-1] == 255,
-               f"화면에 맞춤, {text}: 중간 {line[0]}(화면 {wanted[0]:.0f}), 밝은 곳 {line[1]}(화면 {wanted[1]:.0f}), {got.gain:.2f}배, 밝기 역전 없음")
-    dark = engine.gr_match(Levels(0, 0), Levels(0.1, 0.5), 1.2)
-    report(abs(dark.gain - 1.2) < 1e-6 and dark.shoulder == 0, "화면에 맞춤: 화면이 까맣거나 재지 못했으면 정해진 배율")
+    # 하이라이트 롤오프: 밝은 곳을 눌러 하늘이 하얗게 날아가지 않게 하고, 중간 밝기는 거의 그대로 둔다.
+    steps = [i / 64 for i in range(65)]
+    source.write_bytes(gray_row([v * v for v in steps for _ in range(16)]) * 16)
+    for shoulder in (0.3, 0.5):
+        plain = render(16 * len(steps), 16, 1.0)
+        bent = render(16 * len(steps), 16, 1.0, shoulder=shoulder)
+        pm = [plain[(8 * 16 * len(steps) + i * 16 + 8) * 4 + 1] for i in range(len(steps))]
+        bm = [bent[(8 * 16 * len(steps) + i * 16 + 8) * 4 + 1] for i in range(len(steps))]
+        mid = len(steps) // 4  # 중간 밝기 근처
+        mids_kept = all(abs(a - b) <= 6 for a, b in zip(pm[:mid], bm[:mid]))
+        tops_lower = all(b <= a for a, b in zip(pm, bm)) and bm[-8] < pm[-8] - 2
+        report(mids_kept and tops_lower and bm == sorted(bm) and bm[-1] == 255,
+               f"하이라이트 롤오프 {shoulder}: 밝은 곳 눌림(상위 {pm[-8]}→{bm[-8]}), 중간 유지, 흰색은 흰색, 역전 없음")
 
     # 6. 룩
     engine.gr_look_create.restype, engine.gr_look_create.argtypes = ctypes.c_void_p, [ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32]
@@ -213,7 +204,7 @@ with tempfile.TemporaryDirectory() as name:
             grays_out = [sum(w * v for w, v in zip((0.2126, 0.7152, 0.0722), apply(look, *[i / 255] * 3))) for i in range(256)]
             bent.append(min(b - a for a, b in zip(grays_out, grays_out[1:])))
             stepped.append(max(b - a for a, b in zip(grays_out, grays_out[1:])))
-            view = engine.gr_view_create(1.0, look)
+            view = engine.gr_view_create(1.0, 0.0, look)
             buffer = ctypes.create_string_buffer(seen, len(seen))
             engine.gr_view_run(view, buffer, len(seen) // 4, 0, 1)
             engine.gr_view_destroy(view)

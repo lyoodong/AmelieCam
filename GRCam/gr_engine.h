@@ -18,7 +18,7 @@ void gr_look_apply(const gr_look *look, float *rgb);
 
 typedef struct {
     float gain;    // 빛의 양에 곱하는 값. 곱한 뒤 1이면 흰색이다.
-    float shoulder; // 밝은 곳을 눌러 담는 정도. 0이면 누르지 않는다. gr_match가 정한다.
+    float shoulder; // 밝은 곳을 눌러 담는 정도. 0이면 누르지 않는다. 밝은 하늘이 하얗게 날아가지 않게 한다.
     float hdf;     // 하이라이트 확산 필터의 세기. 0이면 끄고 1이면 실제 GR의 HDF와 같다.
     float sharpen; // 가는 디테일을 살리는 정도. 음수면 GR의 기본값을 쓴다.
     float grain;   // 입자의 세기. 0이면 끄고 1이면 중간 밝기에서 화면 값이 3%쯤 흔들린다.
@@ -34,20 +34,17 @@ int32_t gr_pass_count(void);
 int32_t gr_pass_rows(const gr_job *job, int32_t pass);
 void gr_run(const gr_job *job, int32_t pass, int32_t first, int32_t last);
 
-// 빛의 양의 중간값과 상위 1% 값.
+// 빛의 양의 중간값과 상위 1% 값. 노출을 참고하려고 EXIF에 남긴다.
 typedef struct { float middle, high; } gr_levels;
 typedef struct { float gain, shoulder; } gr_exposure;
-// 사진을 촬영 화면에서 본 밝기로 현상하는 값. 중간 밝기를 똑같이 맞추고, 그래서 화면보다 밝아지는 곳은 화면의 밝기까지 누른다.
-// 렌즈를 가린 것처럼 어두워서 견줄 수 없으면 usual만 곱한다.
-gr_exposure gr_match(gr_levels shown, gr_levels photo, float usual);
 
 // HDF와 선명도 보정 없이 색만 입힌다. 거리와 물체를 찾는 데 쓰는 그림을 만든다.
 void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last);
 
-// 촬영 화면용. 아이폰이 이미 처리한 영상(RGBA8 sRGB)을 GR의 색에 가깝게 바꾼다. gain은 빛의 양에 곱하는 값이다.
+// 촬영 화면용. 아이폰이 이미 처리한 영상(RGBA8 sRGB)을 GR의 색에 가깝게 바꾼다. gain은 빛의 양에 곱하는 값, shoulder는 밝은 곳을 누르는 정도다.
 // 룩이 있으면 그 위에 입힌다. look은 만들 때만 읽는다.
 typedef struct gr_view gr_view;
-gr_view *gr_view_create(float gain, const gr_look *look);
+gr_view *gr_view_create(float gain, float shoulder, const gr_look *look);
 void gr_view_destroy(gr_view *view);
 void gr_view_run(const gr_view *view, uint8_t *pixels, int32_t width, int32_t first, int32_t last);
 
