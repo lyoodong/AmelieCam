@@ -14,38 +14,83 @@ final class LensBlur: @unchecked Sendable {
     private static let patience = 10.0
     /// GPU용 준비가 이 시간(초) 안에 끝나지 않으면 멈춘 것으로 보고 CPU용으로 새로 준비한다.
     private static let gpuPatience = 5.0
+    /// 뉴럴 엔진의 결과가 이보다 많이 다르면(비율) 쓰지 않는다. 맥에서 제대로 돌 때 0.01쯤 다르다.
+    private static let tolerance: Float = 0.05
+    private static let attemptsKey = "neuralAttempts"
+    /// 얼굴이나 물체를 찾는 일을 기다리는 시간(초).
+    private static let findingPatience = 5.0
 
-    /// 준비된 모델. 처음 끝난 하나만 쓴다.
-    private struct Prepared {
-        let model: MLModel
-        let isCPU: Bool
-        let seconds: Double
+    /// 모델을 돌리는 곳. 값은 EXIF에 남긴다.
+    enum Unit: Int {
+        case gpu, cpu, neural
+
+        fileprivate var computeUnits: MLComputeUnits {
+            switch self {
+            case .gpu: .cpuAndGPU
+            case .cpu: .cpuOnly
+            case .neural: .cpuAndNeuralEngine
+            }
+        }
     }
 
+    private struct Prepared {
+        let model: MLModel
+        let unit: Unit
+    }
+
+    /// 임시: 뉴럴 엔진을 준비한 결과. EXIF에 남긴다.
+    struct NeuralReport {
+        /// 준비에 걸린 시간(초). 아직 끝나지 않았으면 -1, 불러오지 못했으면 -2, 여러 번 끝내지 못해 건너뛰었으면 -3.
+        var seconds = -1.0
+        /// 시험 그림을 뉴럴 엔진과 먼저 준비한 모델로 계산한 시간(초), 두 결과가 다른 정도(비율).
+        var pace = 0.0, firstPace = 0.0
+        var difference: Float = 0
+    }
+
+    /// 모델이 하나라도 준비되면 끝난다.
     private let preparing = DispatchGroup()
     private let start = DispatchTime.now()
     private let lock = NSLock()
-    /// 한 번만 쓰고, 준비가 끝난 뒤에만 읽는다.
+    // 아래는 잠근 채로 읽고 쓴다.
     private var prepared: Prepared?
+    private var preparedAfter = -1.0
+    private var neural = NeuralReport()
+
+    /// 얼굴과 물체는 한 번에 하나씩 찾는다.
+    private let findingQueue = DispatchQueue(label: "camera.find", qos: .userInitiated)
+    /// 제때 끝나지 않아 아직 돌고 있는 찾기. `apply`에서만 쓴다.
+    private var late: DispatchWorkItem?
 
     /// 첫 사진이 늦지 않게 모델을 바로 준비한다. 오래 걸리거나 끝나지 않아도 사진 저장을 막지 않게 따로 돌린다.
+    /// GPU용을 먼저 준비해 바로 찍을 수 있게 하고, 그다음 더 빠른 뉴럴 엔진용을 준비해 바꾼다.
     init() {
         preparing.enter()
         let queue = DispatchQueue.global(qos: .userInitiated), gpu = DispatchGroup()
         queue.async(group: gpu) { [self] in
-            if !prepare(.cpuAndGPU) { _ = prepare(.cpuAndGPU) } // 오류로 끝나면 한 번 더 불러온다
+            if !prepare(.gpu) { _ = prepare(.gpu) } // 오류로 끝나면 한 번 더 불러온다
         }
         // 멈춘 준비는 취소할 수 없어 그대로 두고 새로 시작한다. CPU는 느리지만 기기에 맞게 바꾸는 일이 거의 없다.
         queue.async { [self] in
             _ = gpu.wait(timeout: start + Self.gpuPatience)
-            if status == nil { _ = prepare(.cpuOnly) }
+            if current == nil { _ = prepare(.cpu) }
+        }
+        queue.async { [self] in
+            preparing.wait()
+            switchToNeural()
         }
     }
 
-    /// 모델을 준비하는 데 걸린 시간(초)과 CPU를 쓰는지. 아직 끝나지 않았으면 nil.
-    var status: (seconds: Double, isCPU: Bool)? {
-        guard preparing.wait(timeout: .now()) == .success, let prepared else { return nil }
-        return (prepared.seconds, prepared.isCPU)
+    private var current: Prepared? {
+        lock.lock()
+        defer { lock.unlock() }
+        return prepared
+    }
+
+    /// 임시: 첫 모델을 준비하는 데 걸린 시간(초, 아직이면 -1), 지금 모델을 돌리는 곳, 뉴럴 엔진을 준비한 결과.
+    var status: (seconds: Double, unit: Unit?, neural: NeuralReport) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (preparedAfter, prepared?.unit, neural)
     }
 
     /// 모델이 준비되거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다. 준비됐으면 true.
@@ -58,21 +103,71 @@ final class LensBlur: @unchecked Sendable {
 
     private func waitForModel() -> Bool { preparing.wait(timeout: start + Self.patience) == .success }
 
-    /// 모델을 불러와 빈 그림으로 한 번 계산해 본다. 처음 계산할 때 마저 하는 준비도 여기서 끝난다.
-    private func prepare(_ units: MLComputeUnits) -> Bool {
-        let configuration = MLModelConfiguration()
-        // 뉴럴 엔진은 쓰지 않는다. 앱을 새로 깐 뒤 모델을 기기에 맞게 바꾸다가 멈출 수 있다.
-        configuration.computeUnits = units
-        guard let url = Bundle.main.url(forResource: Self.modelName, withExtension: "mlmodelc"),
-              let model = try? MLModel(contentsOf: url, configuration: configuration),
-              let blank = Self.makeInput(), Self.predict(blank, with: model) != nil else { return false }
+    private func prepare(_ unit: Unit) -> Bool {
+        guard let loaded = Self.load(unit) else { return false }
         lock.lock()
         defer { lock.unlock() }
         guard prepared == nil else { return true }
-        let nanoseconds = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
-        prepared = Prepared(model: model, isCPU: units == .cpuOnly, seconds: Double(nanoseconds) / 1e9)
+        prepared = loaded
+        preparedAfter = Self.seconds(since: start)
         preparing.leave()
         return true
+    }
+
+    /// 뉴럴 엔진용을 준비해, 먼저 준비한 모델보다 빠르고 결과가 같을 때만 바꾼다.
+    /// 앱을 새로 깐 뒤에는 아이폰이 모델을 뉴럴 엔진에 맞게 바꾸느라 시간이 걸린다. 그동안은 먼저 준비한 모델을 쓴다.
+    private func switchToNeural() {
+        // 준비하다가 앱이 세 번 꺼지거나 멈췄으면 이 빌드에서는 더 하지 않는다.
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let environment = "\(build), \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        let attempts = (UserDefaults.standard.dictionary(forKey: Self.attemptsKey) as? [String: Int])?[environment] ?? 0
+        guard attempts < 3 else { return report(NeuralReport(seconds: -3)) }
+        UserDefaults.standard.set([environment: attempts + 1], forKey: Self.attemptsKey)
+        defer { UserDefaults.standard.removeObject(forKey: Self.attemptsKey) }
+
+        guard let sample = Self.makeSample(), let first = current else { return report(NeuralReport(seconds: -2)) }
+        // 물체 찾기도 뉴럴 엔진을 쓰고, 기기에 맞게 바꾸는 일은 한 번에 하나씩만 된다. 사진이 그 줄에 서지 않게 물체 찾기를 먼저 준비한다.
+        findingQueue.sync {
+            try? VNImageRequestHandler(cvPixelBuffer: sample, options: [:]).perform([VNGenerateForegroundInstanceMaskRequest()])
+        }
+
+        let begun = DispatchTime.now()
+        guard let loaded = Self.load(.neural) else { return report(NeuralReport(seconds: -2)) }
+        let seconds = Self.seconds(since: begun)
+        guard let result = Self.measure(sample, with: loaded.model), let expected = Self.measure(sample, with: first.model) else {
+            return report(NeuralReport(seconds: -2))
+        }
+        let difference = result.depth.difference(from: expected.depth)
+        report(NeuralReport(seconds: seconds, pace: result.seconds, firstPace: expected.seconds, difference: difference))
+        guard result.seconds < expected.seconds, difference < Self.tolerance else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        prepared = loaded
+    }
+
+    private func report(_ result: NeuralReport) {
+        lock.lock()
+        defer { lock.unlock() }
+        neural = result
+    }
+
+    /// 모델을 불러와 빈 그림으로 한 번 계산해 본다. 처음 계산할 때 마저 하는 준비도 여기서 끝난다.
+    private static func load(_ unit: Unit) -> Prepared? {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = unit.computeUnits
+        guard let url = Bundle.main.url(forResource: modelName, withExtension: "mlmodelc"),
+              let model = try? MLModel(contentsOf: url, configuration: configuration),
+              let blank = makeInput(), predict(blank, with: model) != nil else { return nil }
+        return Prepared(model: model, unit: unit)
+    }
+
+    private static func measure(_ input: CVPixelBuffer, with model: MLModel) -> (depth: Depth, seconds: Double)? {
+        let begun = DispatchTime.now()
+        return predict(input, with: model).map { ($0, seconds(since: begun)) }
+    }
+
+    private static func seconds(since time: DispatchTime) -> Double {
+        Double(DispatchTime.now().uptimeNanoseconds - time.uptimeNanoseconds) / 1e9
     }
 
     /// 선명해야 하는 곳과 그곳까지의 거리.
@@ -136,13 +231,35 @@ final class LensBlur: @unchecked Sendable {
             let x = min(max(Int(point.x * CGFloat(width)), 0), width - 1), y = min(max(Int(point.y * CGFloat(height)), 0), height - 1)
             return values[y * width + x]
         }
+
+        /// 두 결과가 다른 정도. 0이면 같다. 숫자가 아닌 값이 섞였으면 무한대다.
+        func difference(from other: Depth) -> Float {
+            guard values.count == other.values.count else { return .infinity }
+            var apart: Float = 0, total: Float = 0
+            for (value, expected) in zip(values, other.values) {
+                apart += abs(value - expected)
+                total += abs(expected)
+            }
+            let result = apart / total
+            return result.isFinite ? result : .infinity
+        }
     }
 
     private func estimateDepth(of source: Pixels) -> Depth? {
-        guard waitForModel(), let model = prepared?.model,
-              let input = modelInput(from: source), let map = Self.predict(input, with: model),
-              CVPixelBufferGetPixelFormatType(map) == kCVPixelFormatType_OneComponent16Half else { return nil }
+        guard waitForModel(), let current, let input = modelInput(from: source) else { return nil }
+        if let depth = Self.predict(input, with: current.model) { return depth }
+        // 뉴럴 엔진이 계산하지 못하면 GPU로 돌아간다.
+        guard current.unit == .neural, let spare = Self.load(.gpu) else { return nil }
+        lock.lock()
+        prepared = spare
+        lock.unlock()
+        return Self.predict(input, with: spare.model)
+    }
 
+    private static func predict(_ input: CVPixelBuffer, with model: MLModel) -> Depth? {
+        guard let features = try? MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input)]),
+              let output = try? model.prediction(from: features), let map = output.featureValue(for: "depth")?.imageBufferValue,
+              CVPixelBufferGetPixelFormatType(map) == kCVPixelFormatType_OneComponent16Half else { return nil }
         CVPixelBufferLockBaseAddress(map, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(map, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(map) else { return nil }
@@ -157,10 +274,25 @@ final class LensBlur: @unchecked Sendable {
         return Depth(width: width, height: height, values: values)
     }
 
-    private static func predict(_ input: CVPixelBuffer, with model: MLModel) -> CVPixelBuffer? {
-        guard let features = try? MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input)]),
-              let output = try? model.prediction(from: features) else { return nil }
-        return output.featureValue(for: "depth")?.imageBufferValue
+    /// 시험 그림. 아래로 갈수록 밝아지는 바둑판 바닥 앞에 파란 상자가 있다.
+    private static func makeSample() -> CVPixelBuffer? {
+        guard let buffer = makeInput() else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let rowBytes = CVPixelBufferGetBytesPerRow(buffer), width = inputWidth, height = inputHeight
+        for y in 0..<height {
+            let row = (base + y * rowBytes).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<width {
+                let isBox = x > width * 3 / 8 && x < width * 5 / 8 && y > height / 4 && y < height * 3 / 4
+                let floor = UInt8(60 + y * 140 / height + (x * 8 / width + y * 8 / height) % 2 * 30)
+                row[x * 4] = isBox ? 170 : floor
+                row[x * 4 + 1] = isBox ? 60 : floor
+                row[x * 4 + 2] = isBox ? 40 : floor
+                row[x * 4 + 3] = 255
+            }
+        }
+        return buffer
     }
 
     private static func makeInput() -> CVPixelBuffer? {
@@ -183,6 +315,22 @@ final class LensBlur: @unchecked Sendable {
         return buffer
     }
 
+    // MARK: - 얼굴과 물체 찾기
+
+    /// 제때 찾기를 마쳤으면 true. 아이폰이 다른 모델을 뉴럴 엔진에 맞게 바꾸는 동안에는 찾기가 끝없이 기다릴 수 있다.
+    /// 그때는 찾지 않고 넘어가 저장을 막지 않는다. 막힌 찾기가 풀릴 때까지는 다음 사진도 기다리지 않는다.
+    private func perform(_ request: VNRequest, on vision: VNImageRequestHandler) -> Bool {
+        if let late, late.wait(timeout: .now()) == .timedOut { return false }
+        late = nil
+        let finding = DispatchWorkItem { try? vision.perform([request]) }
+        findingQueue.async(execute: finding)
+        guard finding.wait(timeout: .now() + Self.findingPatience) == .timedOut else { return true }
+        finding.cancel()
+        request.cancel()
+        late = finding
+        return false
+    }
+
     // MARK: - 얼굴
 
     /// 어른 얼굴의 폭(m). 사람마다 1할쯤 다르다.
@@ -193,7 +341,7 @@ final class LensBlur: @unchecked Sendable {
     private func focusOnFaces(_ asked: Focus, isTapped: Bool, focal: FocalLength, isPortrait: Bool, depth: Depth,
                               vision: VNImageRequestHandler) -> Focus {
         let request = VNDetectFaceRectanglesRequest()
-        guard (try? vision.perform([request])) != nil, let faces = request.results,
+        guard perform(request, on: vision), let faces = request.results,
               let nearest = faces.max(by: { $0.boundingBox.width < $1.boundingBox.width }) else { return asked }
         // Vision은 원점이 좌하단이다.
         func center(_ face: VNFaceObservation) -> CGPoint { CGPoint(x: face.boundingBox.midX, y: 1 - face.boundingBox.midY) }
@@ -220,7 +368,7 @@ final class LensBlur: @unchecked Sendable {
     /// 초점이 놓인 물체를 사진에서 따낸다. 비스듬한 물체도 통째로 선명하게 두기 위해서다. 없으면 nil.
     private func findSubject(at points: [lb_point], vision: VNImageRequestHandler) -> Subject? {
         let request = VNGenerateForegroundInstanceMaskRequest()
-        guard (try? vision.perform([request])) != nil, let found = request.results?.first else { return nil }
+        guard perform(request, on: vision), let found = request.results?.first else { return nil }
         let instances = IndexSet(points.compactMap { Self.instance(at: $0, in: found.instanceMask) })
         guard !instances.isEmpty, let mask = try? found.generateScaledMaskForImage(forInstances: instances, from: vision),
               CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent32Float else { return nil }
