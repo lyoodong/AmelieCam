@@ -277,21 +277,23 @@ final class LensBlur: @unchecked Sendable {
         let subject = vision.flatMap { findSubject(at: points, vision: $0) }
         DevelopStep.enter(.blur)
         var result = LinearPixels(width: source.width, height: source.height)
-        // C가 흐림을 다 계산할 때까지 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
-        let succeeded = (subject?.values ?? []).withUnsafeBufferPointer { mask in
-            source.data.withUnsafeBytes { input in
-                result.data.withUnsafeMutableBytes { output -> Bool in
-                    guard let job = lb_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
-                                              depth.values, Int32(depth.width), Int32(depth.height),
-                                              points, Int32(points.count), focus.diopters, strength,
-                                              subject == nil ? nil : mask.baseAddress,
-                                              Int32(subject?.width ?? 0), Int32(subject?.height ?? 0),
-                                              output.bindMemory(to: UInt16.self).baseAddress) else { return false }
-                    defer { lb_destroy(job) }
-                    for pass in 0..<lb_pass_count() {
-                        GREngine.parallel(rows: Int(lb_pass_rows(job, pass)), band: 16) { lb_run(job, pass, $0, $1) }
+        // C가 흐림을 다 계산할 때까지 거리와 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
+        let succeeded = depth.values.withUnsafeBufferPointer { map in
+            (subject?.values ?? []).withUnsafeBufferPointer { mask in
+                source.data.withUnsafeBytes { input in
+                    result.data.withUnsafeMutableBytes { output -> Bool in
+                        guard let job = lb_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
+                                                  map.baseAddress, Int32(depth.width), Int32(depth.height),
+                                                  points, Int32(points.count), focus.diopters, strength,
+                                                  subject == nil ? nil : mask.baseAddress,
+                                                  Int32(subject?.width ?? 0), Int32(subject?.height ?? 0),
+                                                  output.bindMemory(to: UInt16.self).baseAddress) else { return false }
+                        defer { lb_destroy(job) }
+                        for pass in 0..<lb_pass_count() {
+                            GREngine.parallel(rows: Int(lb_pass_rows(job, pass)), band: 16) { lb_run(job, pass, $0, $1) }
+                        }
+                        return true
                     }
-                    return true
                 }
             }
         }

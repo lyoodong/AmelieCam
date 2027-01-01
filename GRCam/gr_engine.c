@@ -151,11 +151,14 @@ void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int3
 // AmelieCam이 시네틴트 앱의 결과물을 참고해 정했던 값이다(엔진 v8). 나중에 더한 누런 바랜 색은 넣지 않는다.
 static const float PRINT_LIGHT = 0.64f, PRINT_BLACK = 0.011f, PRINT_MUTE = 0.14f;
 
-enum { LOOK_STEPS = 1024, LUT_COUNT = GR_LUT_SIZE * GR_LUT_SIZE * GR_LUT_SIZE * 3 };
+enum { LOOK_STEPS = 1024, LUT_NODES = GR_LUT_SIZE * GR_LUT_SIZE * GR_LUT_SIZE };
+
+// RGB를 한꺼번에 계산하는 묶음. 넷째 값은 쓰지 않는다. 값마다 하는 계산은 하나씩 할 때와 같아 결과도 같다.
+typedef float color4 __attribute__((vector_size(16)));
 
 struct gr_look {
     int32_t uses_lut, uses_print;
-    float lut[LUT_COUNT];         // R이 가장 빠르게 변한다
+    color4 lut[LUT_NODES];        // R이 가장 빠르게 변한다
     float light[LOOK_STEPS + 1];  // 화면의 값 → 빛의 양
     float shown[LOOK_STEPS + 1];  // 빛의 양의 제곱근 → 화면의 값
 };
@@ -183,32 +186,40 @@ static inline float table(const float *values, float v) {
     return values[i] + (values[i + 1] - values[i]) * (p - (float)i);
 }
 
-static inline void sample_lut(const float *lut, float *rgb) {
+typedef struct {
+    int32_t i;
+    float f;
+} node;
+
+// 0~1의 값이 LUT의 어느 칸에 있는지
+static inline node find_node(float v) {
+    const float p = clamp01(v) * (GR_LUT_SIZE - 1);
+    node n = {(int32_t)p, 0};
+    if (n.i > GR_LUT_SIZE - 2) n.i = GR_LUT_SIZE - 2;
+    n.f = p - (float)n.i;
+    return n;
+}
+
+static inline color4 sample_lut(const color4 *lut, node r, node g, node b) {
     enum { N = GR_LUT_SIZE };
-    int32_t i[3];
-    float f[3];
-    for (int c = 0; c < 3; c++) {
-        const float p = clamp01(rgb[c]) * (N - 1);
-        i[c] = (int32_t)p;
-        if (i[c] > N - 2) i[c] = N - 2;
-        f[c] = p - (float)i[c];
-    }
-    const float *b0 = lut + ((i[2] * N + i[1]) * N + i[0]) * 3, *g0 = b0 + N * 3, *b1 = b0 + N * N * 3, *g1 = b1 + N * 3;
-    for (int c = 0; c < 3; c++) {
-        const float a = b0[c] + (b0[c + 3] - b0[c]) * f[0], b = g0[c] + (g0[c + 3] - g0[c]) * f[0];
-        const float d = b1[c] + (b1[c + 3] - b1[c]) * f[0], e = g1[c] + (g1[c + 3] - g1[c]) * f[0];
-        const float low = a + (b - a) * f[1], high = d + (e - d) * f[1];
-        rgb[c] = low + (high - low) * f[2];
-    }
+    const color4 *b0 = lut + (b.i * N + g.i) * N + r.i, *g0 = b0 + N, *b1 = b0 + N * N, *g1 = b1 + N;
+    const color4 p = b0[0] + (b0[1] - b0[0]) * r.f, q = g0[0] + (g0[1] - g0[0]) * r.f;
+    const color4 s = b1[0] + (b1[1] - b1[0]) * r.f, t = g1[0] + (g1[1] - g1[0]) * r.f;
+    const color4 low = p + (q - p) * g.f, high = s + (t - s) * g.f;
+    return low + (high - low) * b.f;
 }
 
 gr_look *gr_look_create(const uint8_t *lut, int32_t length, int32_t uses_print) {
-    if (lut && length != LUT_COUNT * 2) return NULL;
+    if (lut && length != LUT_NODES * 3 * 2) return NULL;
     gr_look *look = malloc(sizeof *look);
     if (!look) return NULL;
     look->uses_lut = lut != NULL;
     look->uses_print = uses_print != 0;
-    for (int32_t i = 0; i < LUT_COUNT; i++) look->lut[i] = lut ? (float)(lut[i * 2] | lut[i * 2 + 1] << 8) / 65535 : 0;
+    for (int32_t i = 0; i < LUT_NODES; i++) {
+        float rgb[3] = {0, 0, 0};
+        for (int c = 0; lut && c < 3; c++) rgb[c] = (float)(lut[(i * 3 + c) * 2] | lut[(i * 3 + c) * 2 + 1] << 8) / 65535;
+        look->lut[i] = (color4){rgb[0], rgb[1], rgb[2], 0};
+    }
     for (int32_t i = 0; i <= LOOK_STEPS; i++) {
         const double v = (double)i / LOOK_STEPS;
         look->light[i] = (float)srgb_decode(v);
@@ -220,7 +231,10 @@ gr_look *gr_look_create(const uint8_t *lut, int32_t length, int32_t uses_print) 
 void gr_look_destroy(gr_look *look) { free(look); }
 
 void gr_look_apply(const gr_look *look, float *rgb) {
-    if (look->uses_lut) sample_lut(look->lut, rgb);
+    if (look->uses_lut) {
+        const color4 mixed = sample_lut(look->lut, find_node(rgb[0]), find_node(rgb[1]), find_node(rgb[2]));
+        for (int c = 0; c < 3; c++) rgb[c] = mixed[c];
+    }
     if (!look->uses_print) return;
     float light[3];
     for (int c = 0; c < 3; c++) light[c] = table(look->light, rgb[c]);
@@ -538,7 +552,8 @@ struct gr_view {
     float light[256];
     uint8_t shown[VIEW_STEPS + 1]; // 빛의 양 → 화면의 값
     int32_t has_look;
-    float look[LUT_COUNT]; // LUT와 인화지를 합쳐 둔 표. 프레임마다 따로 계산하면 느리다
+    color4 look[LUT_NODES]; // LUT와 인화지를 합쳐 둔 표. 프레임마다 따로 계산하면 느리다
+    node nodes[256];        // 화면의 값 0~255가 표의 어느 칸에 있는지
 };
 
 float gr_light(uint8_t value) { return (float)srgb_decode(value / 255.0); }
@@ -549,12 +564,14 @@ gr_view *gr_view_create(float gain, float shoulder, float fade, const gr_look *l
     for (int i = 0; i < 256; i++) view->light[i] = gr_light((uint8_t)i);
     for (int i = 0; i <= VIEW_STEPS; i++) view->shown[i] = (uint8_t)((fade + (1 - fade) * tone(expose((float)i / VIEW_STEPS, gain, shoulder))) * 255 + 0.5f);
     view->has_look = look != NULL;
-    for (int32_t i = 0; look && i < LUT_COUNT / 3; i++) {
-        float *rgb = view->look + i * 3;
+    for (int i = 0; i < 256; i++) view->nodes[i] = find_node((float)i / 255);
+    for (int32_t i = 0; look && i < LUT_NODES; i++) {
+        float rgb[3];
         rgb[0] = (float)(i % GR_LUT_SIZE) / (GR_LUT_SIZE - 1);
         rgb[1] = (float)(i / GR_LUT_SIZE % GR_LUT_SIZE) / (GR_LUT_SIZE - 1);
         rgb[2] = (float)(i / (GR_LUT_SIZE * GR_LUT_SIZE)) / (GR_LUT_SIZE - 1);
         gr_look_apply(look, rgb);
+        view->look[i] = (color4){rgb[0], rgb[1], rgb[2], 0};
     }
     return view;
 }
@@ -567,8 +584,7 @@ void gr_view_run(const gr_view *view, uint8_t *pixels, int32_t width, int32_t fi
         const float rgb[3] = {view->light[p[0]], view->light[p[1]], view->light[p[2]]}, gray = luma(rgb);
         for (int c = 0; c < 3; c++) p[c] = view->shown[(int32_t)(clamp01(gray + (rgb[c] - gray) * VIEW_COLOR) * VIEW_STEPS + 0.5f)];
         if (!view->has_look) continue;
-        float shown[3] = {(float)p[0] / 255, (float)p[1] / 255, (float)p[2] / 255};
-        sample_lut(view->look, shown);
-        for (int c = 0; c < 3; c++) p[c] = (uint8_t)(shown[c] * 255 + 0.5f);
+        const color4 mixed = sample_lut(view->look, view->nodes[p[0]], view->nodes[p[1]], view->nodes[p[2]]) * 255 + 0.5f;
+        for (int c = 0; c < 3; c++) p[c] = (uint8_t)mixed[c];
     }
 }

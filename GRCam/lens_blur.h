@@ -21,7 +21,7 @@ void lb_shrink(const uint8_t *src, int32_t src_width, int32_t src_height,
 // diopters: focus 가운데 가장 가까운 곳까지의 거리(m)의 역수. 멀리 맞출수록 덜 흐리다.
 // strength: 흐림의 세기. 1이면 35mm f/1.0 렌즈, 0.93이면 40mm f/1.4, 0.46이면 28mm f/1.4다(모두 풀프레임).
 // subject: 초점이 맞은 물체를 255로 칠한 같은 구도의 그림. 거리와 상관없이 통째로 선명하다. 없으면 NULL.
-//          lb_destroy까지 살아 있어야 한다.
+// src, dst, depth, subject는 lb_destroy까지 살아 있어야 한다.
 lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
                   const float *depth, int32_t depth_width, int32_t depth_height,
                   const lb_point *focus, int32_t focus_count, float diopters, float strength,
@@ -31,6 +31,6 @@ void lb_destroy(lb_job *job);
 // 0..<lb_pass_count() 순서로 실행한다. 한 패스 안의 행 구간은 병렬 실행할 수 있다.
 int32_t lb_pass_count(void);
 int32_t lb_pass_rows(const lb_job *job, int32_t pass);
-void lb_run(const lb_job *job, int32_t pass, int32_t first, int32_t last);
+void lb_run(lb_job *job, int32_t pass, int32_t first, int32_t last);
 
 #endif
