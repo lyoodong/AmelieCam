@@ -291,16 +291,9 @@ struct CameraScreen: View {
             }
             .allowsHitTesting(false)
         }
-        .task(id: model.isDeveloping) {
-            guard let start = ringStart else {
-                if model.isDeveloping, !reducesMotion { ringStart = .now }
-                return
-            }
-            guard !model.isDeveloping else { return } // 멈추기 전에 또 찍으면 이어서 돈다
-            // 처리가 끝나면 돌던 바퀴만 마저 돌고 멈춘다.
-            let turned = Date.now.timeIntervalSince(start).truncatingRemainder(dividingBy: DevelopingRing.duration)
-            guard (try? await Task.sleep(for: .seconds(DevelopingRing.duration - turned))) != nil else { return }
-            ringStart = nil
+        .onChange(of: model.isDeveloping) { _, isDeveloping in
+            // 저장이 끝나는 순간 멈춘다. 돌던 바퀴를 마저 돌리면 실제보다 최대 1초 가까이 느려 보인다.
+            ringStart = isDeveloping && !reducesMotion ? .now : nil
         }
     }
 
