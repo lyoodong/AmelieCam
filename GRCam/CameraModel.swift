@@ -32,7 +32,6 @@ final class CameraModel: ObservableObject {
     private static let filmKey = "film"
     private static let versionsKey = "filmVersions"
     private static let printKey = "usesPrint"
-    private static let preparedKey = "preparedFor"
     private nonisolated static let thumbnailEdge = 320
 
     let preview: PreviewView
@@ -70,9 +69,7 @@ final class CameraModel: ObservableObject {
         self.shot = shot
         developer.showLook(of: shot)
         // 아이폰은 앱 빌드나 iOS가 바뀌면 모델을 다시 준비한다. 그때만 스플래시를 띄운다.
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let environment = "\(build), iOS \(UIDevice.current.systemVersion)"
-        isPreparing = UserDefaults.standard.string(forKey: Self.preparedKey) != environment
+        isPreparing = developer.needsSplash
         let previewFocal = PreviewFocal(shot.focal)
         self.previewFocal = previewFocal
         let backdrop = self.backdrop
@@ -104,10 +101,7 @@ final class CameraModel: ObservableObject {
                 DispatchQueue.main.async { self?.finish(outcome, thumbnail: thumbnail) }
             }
         }
-        developer.whenPrepared { [weak self] isPrepared in
-            self?.isPreparing = false
-            if isPrepared { UserDefaults.standard.set(environment, forKey: Self.preparedKey) }
-        }
+        developer.whenSettled { [weak self] in self?.isPreparing = false }
         refreshThumbnail()
     }
 

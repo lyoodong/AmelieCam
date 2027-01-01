@@ -539,11 +539,17 @@ private struct Splash: View {
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
                     .tracking(2)
                     .foregroundStyle(.white.opacity(0.85))
+                Text("뉴럴 엔진 준비 중 · 최대 1분")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.5))
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Self.name) 준비 중")
+        .accessibilityLabel("\(Self.name) 준비 중, 최대 1분")
         .accessibilityAddTraits(.isModal)
+        // 준비가 길면 그사이 화면이 저절로 꺼져 준비도 멈춘다.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 }
 

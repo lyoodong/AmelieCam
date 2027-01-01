@@ -23,8 +23,11 @@ final class PhotoDeveloper: @unchecked Sendable {
         .cacheIntermediates: false
     ])
 
-    /// 거리 모델이 준비되거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다. 준비됐으면 true.
-    func whenPrepared(_ action: @escaping @MainActor @Sendable (Bool) -> Void) { lensBlur.whenPrepared(action) }
+    /// 거리 모델을 뉴럴 엔진에 맞게 바꾸는 동안 스플래시를 띄워야 하면 true.
+    var needsSplash: Bool { lensBlur.needsSplash }
+
+    /// 그 일이 끝나거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다.
+    func whenSettled(_ action: @escaping @MainActor @Sendable () -> Void) { lensBlur.whenSettled(action) }
 
     /// 지금 촬영 화면의 빛의 양.
     var viewLight: gr_levels? { viewTone.light }

@@ -10,12 +10,21 @@ final class LensBlur: @unchecked Sendable {
     /// 세로 사진도 늘려서 넣는다. 여백을 두거나 눕히는 것보다 정확했다.
     private static let inputWidth = 1036, inputHeight = 784
 
-    /// 모델 준비를 시작하고 이 시간(초)이 지나면 더 기다리지 않는다. 준비될 때까지 찍은 사진은 흐리지 않고 저장한다.
+    /// 모델 준비를 시작하고 이 시간(초)이 지나면 사진이 더 기다리지 않는다. 준비될 때까지 찍은 사진은 흐리지 않고 저장한다.
     private static let patience = 10.0
     /// GPU용 준비가 이 시간(초) 안에 끝나지 않으면 멈춘 것으로 보고 CPU용으로 새로 준비한다.
     private static let gpuPatience = 5.0
+    /// 뉴럴 엔진용 준비를 이 시간(초)까지 기다리고, 끝나지 않으면 새로 시작한다. 스플래시도 이때까지만 띄운다.
+    private static let neuralPatience = 60.0
+    /// 앱을 켤 때마다 뉴럴 엔진용 준비를 이만큼까지 시도한다.
+    private static let neuralTries = 3
+    /// 전에 준비해 둔 뉴럴 엔진용은 금방 불러온다. 이 시간(초)이 지나면 GPU용도 준비한다.
+    private static let reloadPatience = 3.0
     /// 뉴럴 엔진의 결과가 이보다 많이 다르면(비율) 쓰지 않는다. 맥에서 제대로 돌 때 0.01쯤 다르다.
     private static let tolerance: Float = 0.05
+    /// 뉴럴 엔진을 쓸지 정한 결과. 앱 빌드나 iOS가 바뀌면 다시 정한다.
+    private static let decisionKey = "usesNeural"
+    /// 이어서 정하지 못한 횟수.
     private static let attemptsKey = "neuralAttempts"
     /// 얼굴이나 물체를 찾는 일을 기다리는 시간(초).
     private static let findingPatience = 5.0
@@ -40,50 +49,78 @@ final class LensBlur: @unchecked Sendable {
 
     /// 임시: 뉴럴 엔진을 준비한 결과. EXIF에 남긴다.
     struct NeuralReport {
-        /// 준비에 걸린 시간(초). 아직 끝나지 않았으면 -1, 불러오지 못했으면 -2, 여러 번 끝내지 못해 건너뛰었으면 -3.
+        /// 준비에 걸린 시간(초). 아직 끝나지 않았으면 -1, 불러오지 못했으면 -2, 여러 번 끝내지 못했거나 전에 쓰지 않기로 해서 건너뛰었으면 -3.
         var seconds = -1.0
-        /// 시험 그림을 뉴럴 엔진과 먼저 준비한 모델로 계산한 시간(초), 두 결과가 다른 정도(비율).
+        /// 시험 그림을 뉴럴 엔진과 먼저 준비한 모델로 계산한 시간(초), 두 결과가 다른 정도(비율). 전에 확인해서 견주지 않았으면 모두 0이다.
         var pace = 0.0, firstPace = 0.0
         var difference: Float = 0
     }
 
     /// 모델이 하나라도 준비되면 끝난다.
     private let preparing = DispatchGroup()
+    /// 뉴럴 엔진을 쓸지 정하거나 시도를 모두 마치면 끝난다.
+    private let settling = DispatchGroup()
+    /// 전에 정한 결과. 새로 깔거나 업데이트한 뒤 첫 실행이면 nil.
+    private let decision: Bool?
+    /// 뉴럴 엔진용을 준비하는 동안 스플래시를 띄워야 하면 true. 세 번 이어서 끝내지 못했으면 띄우지 않고 뒤에서만 준비한다.
+    let needsSplash: Bool
+    private let attempts: Int
     private let start = DispatchTime.now()
     private let lock = NSLock()
     // 아래는 잠근 채로 읽고 쓴다.
     private var prepared: Prepared?
     private var preparedAfter = -1.0
     private var neural = NeuralReport()
+    private var settled = false
 
+    /// 여러 번 시작한 준비가 함께 끝나도 견주는 일은 하나씩 한다.
+    private let judgingQueue = DispatchQueue(label: "camera.judge", qos: .userInitiated)
     /// 얼굴과 물체는 한 번에 하나씩 찾는다.
     private let findingQueue = DispatchQueue(label: "camera.find", qos: .userInitiated)
     /// 제때 끝나지 않아 아직 돌고 있는 찾기. `apply`에서만 쓴다.
     private var late: DispatchWorkItem?
 
     /// 첫 사진이 늦지 않게 모델을 바로 준비한다. 오래 걸리거나 끝나지 않아도 사진 저장을 막지 않게 따로 돌린다.
-    /// GPU용을 먼저 준비해 바로 찍을 수 있게 하고, 그다음 더 빠른 뉴럴 엔진용을 준비해 바꾼다.
+    /// 전에 확인한 뉴럴 엔진은 바로 불러온다. 처음이면 결과를 견줄 GPU용과 함께 준비하고, 뉴럴 엔진이 끝나지 않으면 GPU용을 쓴다.
     init() {
+        decision = Self.saved(Self.decisionKey)
+        attempts = Self.saved(Self.attemptsKey) ?? 0
+        needsSplash = decision == nil && attempts < 3
         preparing.enter()
-        let queue = DispatchQueue.global(qos: .userInitiated), gpu = DispatchGroup()
-        queue.async(group: gpu) { [self] in
-            if !prepare(.gpu) { _ = prepare(.gpu) } // 오류로 끝나면 한 번 더 불러온다
-        }
-        // 멈춘 준비는 취소할 수 없어 그대로 두고 새로 시작한다. CPU는 느리지만 기기에 맞게 바꾸는 일이 거의 없다.
+        settling.enter()
+        let queue = DispatchQueue.global(qos: .userInitiated)
         queue.async { [self] in
-            _ = gpu.wait(timeout: start + Self.gpuPatience)
-            if current == nil { _ = prepare(.cpu) }
+            if decision == true { _ = preparing.wait(timeout: start + Self.reloadPatience) }
+            if current == nil { prepareSpare() }
         }
         queue.async { [self] in
-            preparing.wait()
-            switchToNeural()
+            prepareNeural()
+            settling.leave()
         }
     }
+
+    /// 이 빌드와 iOS에서 저장한 값.
+    private static func saved<Value>(_ key: String) -> Value? {
+        (UserDefaults.standard.dictionary(forKey: key) as? [String: Value])?[environment]
+    }
+
+    private static func save(_ value: Any, for key: String) { UserDefaults.standard.set([environment: value], forKey: key) }
+
+    private static let environment: String = {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return "\(build), \(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }()
 
     private var current: Prepared? {
         lock.lock()
         defer { lock.unlock() }
         return prepared
+    }
+
+    private var isSettled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return settled
     }
 
     /// 임시: 첫 모델을 준비하는 데 걸린 시간(초, 아직이면 -1), 지금 모델을 돌리는 곳, 뉴럴 엔진을 준비한 결과.
@@ -93,56 +130,98 @@ final class LensBlur: @unchecked Sendable {
         return (preparedAfter, prepared?.unit, neural)
     }
 
-    /// 모델이 준비되거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다. 준비됐으면 true.
-    func whenPrepared(_ action: @escaping @MainActor @Sendable (Bool) -> Void) {
+    /// 뉴럴 엔진을 쓸지 정하거나 기다릴 시간이 지나면 메인 큐에서 한 번 부른다.
+    func whenSettled(_ action: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let isPrepared = waitForModel()
-            DispatchQueue.main.async { action(isPrepared) }
+            _ = settling.wait(timeout: start + Self.neuralPatience)
+            DispatchQueue.main.async { action() }
         }
     }
 
     private func waitForModel() -> Bool { preparing.wait(timeout: start + Self.patience) == .success }
 
+    /// GPU용을 준비한다. 오류로 끝나면 한 번 더 불러오고, 멈추면 그대로 두고 CPU용을 준비한다. CPU는 느리지만 기기에 맞게 바꾸는 일이 거의 없다.
+    private func prepareSpare() {
+        let gpu = DispatchGroup()
+        DispatchQueue.global(qos: .userInitiated).async(group: gpu) { [self] in
+            if !prepare(.gpu) { _ = prepare(.gpu) }
+        }
+        _ = gpu.wait(timeout: .now() + Self.gpuPatience)
+        if current == nil { _ = prepare(.cpu) }
+    }
+
     private func prepare(_ unit: Unit) -> Bool {
         guard let loaded = Self.load(unit) else { return false }
         lock.lock()
         defer { lock.unlock() }
-        guard prepared == nil else { return true }
-        prepared = loaded
-        preparedAfter = Self.seconds(since: start)
-        preparing.leave()
+        if prepared == nil { use(loaded) }
         return true
     }
 
-    /// 뉴럴 엔진용을 준비해, 먼저 준비한 모델보다 빠르고 결과가 같을 때만 바꾼다.
-    /// 앱을 새로 깐 뒤에는 아이폰이 모델을 뉴럴 엔진에 맞게 바꾸느라 시간이 걸린다. 그동안은 먼저 준비한 모델을 쓴다.
-    private func switchToNeural() {
-        // 준비하다가 앱이 세 번 꺼지거나 멈췄으면 이 빌드에서는 더 하지 않는다.
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let environment = "\(build), \(ProcessInfo.processInfo.operatingSystemVersionString)"
-        let attempts = (UserDefaults.standard.dictionary(forKey: Self.attemptsKey) as? [String: Int])?[environment] ?? 0
-        guard attempts < 3 else { return report(NeuralReport(seconds: -3)) }
-        UserDefaults.standard.set([environment: attempts + 1], forKey: Self.attemptsKey)
-        defer { UserDefaults.standard.removeObject(forKey: Self.attemptsKey) }
+    /// 잠근 채로 부른다.
+    private func use(_ loaded: Prepared) {
+        let isFirst = preparedAfter < 0
+        prepared = loaded
+        guard isFirst else { return }
+        preparedAfter = Self.seconds(since: start)
+        preparing.leave()
+    }
 
-        guard let sample = Self.makeSample(), let first = current else { return report(NeuralReport(seconds: -2)) }
-        // 물체 찾기도 뉴럴 엔진을 쓰고, 기기에 맞게 바꾸는 일은 한 번에 하나씩만 된다. 사진이 그 줄에 서지 않게 물체 찾기를 먼저 준비한다.
-        findingQueue.sync {
+    /// 뉴럴 엔진용을 준비한다. 1분 안에 끝나지 않거나 불러오지 못하면 다시 시도한다.
+    /// 앱을 새로 깐 뒤에는 아이폰이 모델을 뉴럴 엔진에 맞게 바꾸느라 시간이 걸린다. 한번 바꾼 것은 금방 불러온다.
+    private func prepareNeural() {
+        // 앱을 여섯 번 켜도 끝내지 못했으면 준비가 앱을 끄는 것일 수도 있으므로 이 빌드에서는 더 하지 않는다.
+        guard decision != false, attempts < 6 else { return report(NeuralReport(seconds: -3)) }
+        if decision == nil { Self.save(attempts + 1, for: Self.attemptsKey) }
+
+        // 물체 찾기도 뉴럴 엔진을 쓰고, 기기에 맞게 바꾸는 일은 한 번에 하나씩만 된다. 사진이 그 줄에 서지 않게 처음에는 물체 찾기를 먼저 준비한다.
+        let warming = DispatchWorkItem {
+            guard let sample = Self.makeSample() else { return }
             try? VNImageRequestHandler(cvPixelBuffer: sample, options: [:]).perform([VNGenerateForegroundInstanceMaskRequest()])
         }
+        if decision == nil {
+            findingQueue.async(execute: warming)
+            _ = warming.wait(timeout: start + Self.neuralPatience / 2)
+        }
+        for index in 0..<Self.neuralTries {
+            let attempt = DispatchGroup()
+            DispatchQueue.global(qos: .userInitiated).async(group: attempt) { [self] in tryNeural() }
+            // 멈춘 준비는 취소할 수 없어 그대로 두고 새로 시작한다. 먼저 끝난 것을 쓴다.
+            let limit = index == 0 ? start + Self.neuralPatience : .now() + Self.neuralPatience
+            let isFinished = attempt.wait(timeout: limit) == .success
+            if isSettled { break }
+            if isFinished { Thread.sleep(forTimeInterval: 1) } // 오류로 바로 끝났다
+        }
+        if decision == true { findingQueue.async(execute: warming) }
+    }
 
+    /// 뉴럴 엔진용을 불러온다. 처음이면 먼저 준비한 모델보다 빠르고 결과가 같을 때만 쓰고, 그 결과를 저장해 다음부터는 견주지 않는다.
+    private func tryNeural() {
         let begun = DispatchTime.now()
         guard let loaded = Self.load(.neural) else { return report(NeuralReport(seconds: -2)) }
-        let seconds = Self.seconds(since: begun)
-        guard let result = Self.measure(sample, with: loaded.model), let expected = Self.measure(sample, with: first.model) else {
-            return report(NeuralReport(seconds: -2))
+        var result = NeuralReport(seconds: Self.seconds(since: begun))
+        judgingQueue.sync {
+            guard !isSettled else { return }
+            var isGood = true
+            if decision == nil {
+                preparing.wait()
+                // 처음 한 번은 느릴 수 있어 두 번 재서 빠른 쪽을 본다.
+                guard let sample = Self.makeSample(), let first = current,
+                      let found = Self.measure(sample, with: loaded.model), let again = Self.measure(sample, with: loaded.model),
+                      let expected = Self.measure(sample, with: first.model) else { return report(NeuralReport(seconds: -2)) }
+                result.pace = min(found.seconds, again.seconds)
+                result.firstPace = expected.seconds
+                result.difference = found.depth.difference(from: expected.depth)
+                isGood = result.pace < result.firstPace && result.difference < Self.tolerance
+                Self.save(isGood, for: Self.decisionKey)
+                UserDefaults.standard.removeObject(forKey: Self.attemptsKey)
+            }
+            lock.lock()
+            defer { lock.unlock() }
+            neural = result
+            if isGood { use(loaded) }
+            settled = true
         }
-        let difference = result.depth.difference(from: expected.depth)
-        report(NeuralReport(seconds: seconds, pace: result.seconds, firstPace: expected.seconds, difference: difference))
-        guard result.seconds < expected.seconds, difference < Self.tolerance else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        prepared = loaded
     }
 
     private func report(_ result: NeuralReport) {
