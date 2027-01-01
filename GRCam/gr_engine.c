@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine_shapes.h"
 #include "gr_curve.h"
 #include "half.h"
 
@@ -151,10 +152,7 @@ void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int3
 // AmelieCam이 시네틴트 앱의 결과물을 참고해 정했던 값이다(엔진 v8). 나중에 더한 누런 바랜 색은 넣지 않는다.
 static const float PRINT_LIGHT = 0.64f, PRINT_BLACK = 0.011f, PRINT_MUTE = 0.14f;
 
-enum { LOOK_STEPS = 1024, LUT_NODES = GR_LUT_SIZE * GR_LUT_SIZE * GR_LUT_SIZE };
-
-// RGB를 한꺼번에 계산하는 묶음. 넷째 값은 쓰지 않는다. 값마다 하는 계산은 하나씩 할 때와 같아 결과도 같다.
-typedef float color4 __attribute__((vector_size(16)));
+enum { LOOK_STEPS = 1024 };
 
 struct gr_look {
     int32_t uses_lut, uses_print;
@@ -186,22 +184,16 @@ static inline float table(const float *values, float v) {
     return values[i] + (values[i + 1] - values[i]) * (p - (float)i);
 }
 
-typedef struct {
-    int32_t i;
-    float f;
-} node;
-
-// 0~1의 값이 LUT의 어느 칸에 있는지
 static inline node find_node(float v) {
-    const float p = clamp01(v) * (GR_LUT_SIZE - 1);
+    const float p = clamp01(v) * (LUT_SIZE - 1);
     node n = {(int32_t)p, 0};
-    if (n.i > GR_LUT_SIZE - 2) n.i = GR_LUT_SIZE - 2;
+    if (n.i > LUT_SIZE - 2) n.i = LUT_SIZE - 2;
     n.f = p - (float)n.i;
     return n;
 }
 
 static inline color4 sample_lut(const color4 *lut, node r, node g, node b) {
-    enum { N = GR_LUT_SIZE };
+    enum { N = LUT_SIZE };
     const color4 *b0 = lut + (b.i * N + g.i) * N + r.i, *g0 = b0 + N, *b1 = b0 + N * N, *g1 = b1 + N;
     const color4 p = b0[0] + (b0[1] - b0[0]) * r.f, q = g0[0] + (g0[1] - g0[0]) * r.f;
     const color4 s = b1[0] + (b1[1] - b1[0]) * r.f, t = g1[0] + (g1[1] - g1[0]) * r.f;
@@ -544,17 +536,8 @@ void gr_run(const gr_job *job, int32_t pass, int32_t first, int32_t last) {
 
 // ---- 촬영 화면 ----
 
-enum { VIEW_STEPS = 4096 };
 // 아이폰 영상은 GR보다 색이 진하다. 같은 장면을 아이폰 15 프로와 GR IIIx로 찍은 두 쌍에서 쟀다.
 static const float VIEW_COLOR = 0.67f;
-
-struct gr_view {
-    float light[256];
-    uint8_t shown[VIEW_STEPS + 1]; // 빛의 양 → 화면의 값
-    int32_t has_look;
-    color4 look[LUT_NODES]; // LUT와 인화지를 합쳐 둔 표. 프레임마다 따로 계산하면 느리다
-    node nodes[256];        // 화면의 값 0~255가 표의 어느 칸에 있는지
-};
 
 float gr_light(uint8_t value) { return (float)srgb_decode(value / 255.0); }
 
@@ -567,9 +550,9 @@ gr_view *gr_view_create(float gain, float shoulder, float fade, const gr_look *l
     for (int i = 0; i < 256; i++) view->nodes[i] = find_node((float)i / 255);
     for (int32_t i = 0; look && i < LUT_NODES; i++) {
         float rgb[3];
-        rgb[0] = (float)(i % GR_LUT_SIZE) / (GR_LUT_SIZE - 1);
-        rgb[1] = (float)(i / GR_LUT_SIZE % GR_LUT_SIZE) / (GR_LUT_SIZE - 1);
-        rgb[2] = (float)(i / (GR_LUT_SIZE * GR_LUT_SIZE)) / (GR_LUT_SIZE - 1);
+        rgb[0] = (float)(i % LUT_SIZE) / (LUT_SIZE - 1);
+        rgb[1] = (float)(i / LUT_SIZE % LUT_SIZE) / (LUT_SIZE - 1);
+        rgb[2] = (float)(i / (LUT_SIZE * LUT_SIZE)) / (LUT_SIZE - 1);
         gr_look_apply(look, rgb);
         view->look[i] = (color4){rgb[0], rgb[1], rgb[2], 0};
     }
@@ -577,6 +560,8 @@ gr_view *gr_view_create(float gain, float shoulder, float fade, const gr_look *l
 }
 
 void gr_view_destroy(gr_view *view) { free(view); }
+
+size_t gr_view_size(void) { return sizeof(gr_view); }
 
 void gr_view_run(const gr_view *view, uint8_t *pixels, int32_t width, int32_t first, int32_t last) {
     uint8_t *p = pixels + (size_t)first * (size_t)width * 4;

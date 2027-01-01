@@ -2,6 +2,7 @@
 #ifndef LENS_BLUR_H
 #define LENS_BLUR_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct lb_job lb_job;
@@ -32,5 +33,18 @@ void lb_destroy(lb_job *job);
 int32_t lb_pass_count(void);
 int32_t lb_pass_rows(const lb_job *job, int32_t pass);
 void lb_run(lb_job *job, int32_t pass, int32_t first, int32_t last);
+
+// 가장 오래 걸리는 모으기 패스를 GPU로 계산할 때 쓰는 자료(Engine.metal의 gather). 앞의 패스를 모두 실행한 뒤에 읽는다.
+// planes와 blurred는 페이지 단위로 잡은 메모리라 GPU가 바로 읽고 쓸 수 있다. 결과는 blurred에 쓴다. 모두 lb_destroy까지 살아 있다.
+typedef struct {
+    void *data;
+    size_t bytes;
+} lb_bytes;
+typedef struct {
+    int32_t width, height;
+    lb_bytes shape, planes, reach, offsets, blurred;
+} lb_gather;
+int32_t lb_gather_pass(void);
+lb_gather lb_gather_data(lb_job *job);
 
 #endif

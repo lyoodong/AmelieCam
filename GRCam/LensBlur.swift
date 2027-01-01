@@ -3,7 +3,7 @@ import CoreVideo
 import Vision
 
 /// 사진 한 장에서 거리를 추정해 초점 밖을 렌즈처럼 흐린다. `apply`는 한 큐에서만 부른다.
-/// 거리는 Depth Anything V2 Small(Apache 2.0)이 추정하고, 흐림은 lens_blur.c가 계산한다.
+/// 거리는 Depth Anything V2 Small(Apache 2.0)이 추정하고, 흐림은 lens_blur.c와 GPU(Engine.metal)가 계산한다.
 final class LensBlur: @unchecked Sendable {
     private static let modelName = "DepthAnythingV2Small1036"
     /// 모델의 고정된 입력 크기. 바꾸려면 Tools/make_depth_model.py로 다시 변환한다.
@@ -259,9 +259,9 @@ final class LensBlur: @unchecked Sendable {
 
     /// 똑바로 세운 사진의 초점 밖을 흐린다. `strength`는 흐림의 세기(1이면 35mm f/1.0).
     /// 셀카면 `selfie`에 화각과 눌러서 초점을 맞췄는지를 넣는다. 얼굴을 찾아 초점과 거리를 다시 정한다.
-    /// 거리를 추정하지 못하면 nil. 실제로 쓴 초점도 함께 돌려준다.
+    /// 거리를 추정하지 못하면 nil. 실제로 쓴 초점과 GPU를 썼는지도 함께 돌려준다.
     func apply(to source: LinearPixels, gain: Float, focus asked: Focus, strength: Float,
-               selfie: (focal: FocalLength, isTapped: Bool)?) -> (pixels: LinearPixels, focus: Focus)? {
+               selfie: (focal: FocalLength, isTapped: Bool)?) -> (pixels: LinearPixels, focus: Focus, usesGPU: Bool)? {
         DevelopStep.enter(.depth)
         // 거리와 물체는 사람이 보는 것과 같은 밝기의 그림에서 찾는다.
         let shown = GREngine.proxy(of: source, gain: gain)
@@ -276,7 +276,7 @@ final class LensBlur: @unchecked Sendable {
         let points = focus.points.map { lb_point(x: Float($0.x), y: Float($0.y)) }
         let subject = vision.flatMap { findSubject(at: points, vision: $0) }
         DevelopStep.enter(.blur)
-        var result = LinearPixels(width: source.width, height: source.height)
+        var result = LinearPixels(width: source.width, height: source.height), usesGPU = false
         // C가 흐림을 다 계산할 때까지 거리와 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
         let succeeded = depth.values.withUnsafeBufferPointer { map in
             (subject?.values ?? []).withUnsafeBufferPointer { mask in
@@ -290,6 +290,11 @@ final class LensBlur: @unchecked Sendable {
                                                   output.bindMemory(to: UInt16.self).baseAddress) else { return false }
                         defer { lb_destroy(job) }
                         for pass in 0..<lb_pass_count() {
+                            // 가장 오래 걸리는 패스는 GPU로 계산하고, 안 되면 C로 계산한다.
+                            if pass == lb_gather_pass(), GPUEngine.shared?.gather(job) == true {
+                                usesGPU = true
+                                continue
+                            }
                             GREngine.parallel(rows: Int(lb_pass_rows(job, pass)), band: 16) { lb_run(job, pass, $0, $1) }
                         }
                         return true
@@ -297,7 +302,7 @@ final class LensBlur: @unchecked Sendable {
                 }
             }
         }
-        return succeeded ? (result, focus) : nil
+        return succeeded ? (result, focus, usesGPU) : nil
     }
 
     // MARK: - 거리

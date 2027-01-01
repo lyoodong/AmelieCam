@@ -3,13 +3,13 @@
 #ifndef GR_ENGINE_H
 #define GR_ENGINE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct gr_job gr_job;
 
 // 리코의 색 위에 입히는 룩. LUT와 인화지 효과를 따로 켤 수 있다.
 typedef struct gr_look gr_look;
-enum { GR_LUT_SIZE = 33 };
 // lut: Tools/make_luts.py가 만든 파일의 내용. NULL이면 색을 바꾸지 않는다. 길이가 맞지 않으면 NULL을 돌려준다.
 gr_look *gr_look_create(const uint8_t *lut, int32_t length, int32_t uses_print);
 void gr_look_destroy(gr_look *look);
@@ -47,6 +47,8 @@ typedef struct gr_view gr_view;
 gr_view *gr_view_create(float gain, float shoulder, float fade, const gr_look *look);
 void gr_view_destroy(gr_view *view);
 void gr_view_run(const gr_view *view, uint8_t *pixels, int32_t width, int32_t first, int32_t last);
+// gr_view가 차지하는 바이트. 통째로 GPU에 넘길 때 쓴다(Engine.metal의 view_tone).
+size_t gr_view_size(void);
 
 // 화면의 값(sRGB 0~255) → 빛의 양(0~1)
 float gr_light(uint8_t value);

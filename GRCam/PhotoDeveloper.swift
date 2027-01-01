@@ -2,7 +2,7 @@ import CoreImage
 import ImageIO
 
 /// 촬영 화면에 리코 GR의 색과 고른 룩을 입혀 보여 주고, 촬영한 RAW를 같은 색으로 현상해 인코딩한다.
-/// Core Image는 RAW 풀기·축소·인코딩에만 쓰고 색과 HDF는 GREngine이 계산한다.
+/// Core Image는 RAW 풀기·축소·인코딩에만 쓰고 색과 HDF는 GREngine이, 촬영 화면의 색은 ViewTone이 계산한다.
 final class PhotoDeveloper: @unchecked Sendable {
     struct Preview {
         let image: CGImage
@@ -67,12 +67,13 @@ final class PhotoDeveloper: @unchecked Sendable {
         let exposure = gr_exposure(gain: input.usual, shoulder: isRAW ? Self.highlight : 0)
 
         var focus = LensBlur.Focus(points: [Self.focus(of: info, area: Frame.share(of: area, in: extent))], diopters: info.diopters)
-        var isBlurred = false
+        var isBlurred = false, usesGPU = false
         if let blurred = lensBlur.apply(to: source, gain: input.gain, focus: focus, strength: shot.focal.blur,
                                         selfie: shot.isSelfie ? (shot.focal, info.focusSource != .auto) : nil) {
             source = blurred.pixels
             focus = blurred.focus
             isBlurred = true
+            usesGPU = blurred.usesGPU
         }
         DevelopStep.enter(.look)
         guard let developed = GREngine.develop(source, exposure: exposure, hdf: shot.usesHDF ? 1 : 0,
@@ -98,14 +99,15 @@ final class PhotoDeveloper: @unchecked Sendable {
             // af는 초점이 잡힐 때까지 기다린 시간(초)이고, 1이 넘으면 잡지 못하고 찍은 것이다. smudge는 렌즈 얼룩이다.
             // model은 첫 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, unit은 0이면 GPU, 1이면 CPU, 2면 뉴럴 엔진이다.
             // shot은 셔터를 누르고 아이폰이 사진을 넘겨줄 때까지, ready는 현상을 시작할 때까지 걸린 시간(초)이다. 그 뒤는 단계마다 걸린 시간이고, before 뒤는 바로 앞 사진의 것이다.
+            // gpu는 배경 흐림을 GPU로 계산했으면 1, C로 계산했으면 0이다.
             // neural은 뉴럴 엔진을 준비한 시간(초), 시험 그림을 뉴럴 엔진과 첫 모델로 계산한 시간(초), 두 결과가 다른 정도다. 준비 시간이 음수면 LensBlur.NeuralReport를 본다.
             let model = lensBlur.status
             let look = shot.film.map { "\($0.rawValue)\(shot.version(of: $0) + 1)" } ?? "none"
             exif[kCGImagePropertyExifUserComment as String] = String(
-                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f bend %.2f mid %.3f high %.3f view %.3f %.3f model %.1f unit %d neural %.1f %.2f %.2f %.3f ",
+                format: "lens %.3f raw %d hdf %d blur %d grain %.1f base %.2f gain %.2f bend %.2f mid %.3f high %.3f view %.3f %.3f model %.1f unit %d neural %.1f %.2f %.2f %.3f gpu %d ",
                 info.lensPosition, isRAW ? 1 : 0, shot.usesHDF ? 1 : 0, isBlurred ? Int((shot.focal.blur * 100).rounded()) : 0, Double(shot.grain) / 10,
                 input.baseline, exposure.gain, exposure.shoulder, levels.middle, levels.high, seen.middle, seen.high, model.seconds, model.unit?.rawValue ?? -1,
-                model.neural.seconds, model.neural.pace, model.neural.firstPace, model.neural.difference)
+                model.neural.seconds, model.neural.pace, model.neural.firstPace, model.neural.difference, usesGPU ? 1 : 0)
                 + "look \(look) print \(shot.usesPrint ? 1 : 0) "
                 + String(format: "focus %.2f %.2f tap %d af %.2f smudge %d selfie %d dist %.2f points %d ",
                          focus.points[0].x, focus.points[0].y, info.focusSource.rawValue, info.focusWait, info.smudge,

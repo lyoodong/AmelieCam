@@ -4,13 +4,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine_shapes.h"
 #include "half.h"
 
 // gr_engine.c와 같은 이유로 곱셈-덧셈 융합을 끈다.
 #pragma STDC FP_CONTRACT OFF
 
-enum { WORK_SIZE = 1024, TILE = 16, REACH_TILES = 2, EDGE_RADIUS = 6, SUBJECT_BAND = 8, FOCUS_RADIUS = 14,
-    GAP_RADIUS = 8, SOLID_RADIUS = 4, DENSE_RADIUS = 8, PASS_COUNT = 4 };
+enum { WORK_SIZE = 1024, REACH_TILES = 2, EDGE_RADIUS = 6, SUBJECT_BAND = 8, FOCUS_RADIUS = 14,
+    GAP_RADIUS = 8, SOLID_RADIUS = 4, DENSE_RADIUS = 8, PASS_COUNT = 4, GATHER_PASS = 2,
+    PAGE = 16384 };
 
 static const float MAX_BLUR = 0.03f;    // 가장 큰 흐림 원의 반지름. 긴 변에 대한 비율
 // strength가 1일 때, 거리의 역수가 1/m 벌어지면 커지는 흐림 원의 반지름. 긴 변에 대한 비율이고, 35mm f/1.0 렌즈와 같다.
@@ -23,11 +25,6 @@ static const float SUBJECT_DEPTH = 0.15f;  // 물체가 앞뒤로 길면 선명�
 static const float EDGE_DETAIL = 4e-4f; // 작을수록 거리의 경계가 사진의 윤곽을 바짝 따라간다
 static const float BLUR_SEEN = 0.3f, BLUR_FULL = 1.4f; // 흐림 원이 이 사이일 때 선명한 원본에서 흐린 것으로 넘어간다
 static const float GLINT = 0.75f;       // 하얗게 잘린 빛을 되살려 빛망울이 맺히게 하는 정도
-
-typedef struct {
-    int32_t x, y;
-    float length, area; // area: 이 점 하나가 대신하는 픽셀 수
-} offset;
 
 static const float SAME_DEPTH = 0.04f;  // 거리가 이만큼 안에서 비슷하면 같은 물체로 본다
 
@@ -51,8 +48,8 @@ struct lb_job {
     // 모으기에서 읽는 값. 종류마다 따로 모으고, 사진 밖을 읽어도 되게 둘레에 0을 둘렀다.
     // 0~2는 축소한 RGB, 3~5는 위아래, 양옆과 평균 낸 RGB(먼 이웃은 다섯에 하나만 읽으므로 이것을 쓴다), 6은 거리, 7은 흐림 원이다.
     float *planes;
-    size_t plane_size;
-    int32_t margin, span;   // 두른 폭, 한 줄의 길이
+    size_t planes_bytes, blurred_bytes;
+    gather_shape shape;
     float *guide, *inside;  // 사진의 밝기, 축소한 subject
     float *work;            // 준비하는 동안 쓰는 자리
     double *sums;
@@ -61,7 +58,6 @@ struct lb_job {
     float *reach;           // 타일 둘레에서 가장 큰 흐림 원
     int32_t tw, th;
     offset *offsets;
-    int32_t offset_count;
 };
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -292,7 +288,8 @@ static void close_gaps(lb_job *j) {
 
 // 사진의 (0, y) 자리
 static inline float *plane_row(const lb_job *j, int32_t plane, int32_t y) {
-    return j->planes + (size_t)plane * j->plane_size + (size_t)(y + j->margin) * j->span + j->margin;
+    const gather_shape *s = &j->shape;
+    return j->planes + (size_t)plane * s->plane_size + (size_t)(y + s->margin) * s->span + s->margin;
 }
 
 // 모으기에서 읽을 값을 펼쳐 놓는다.
@@ -326,6 +323,12 @@ static int by_length(const void *a, const void *b) {
     const offset *p = a, *q = b;
     if (p->length != q->length) return p->length < q->length ? -1 : 1;
     return p->y != q->y ? p->y - q->y : p->x - q->x; // 순서까지 고정해야 더한 결과가 같다
+}
+
+// GPU가 복사하지 않고 바로 읽을 수 있게 메모리를 페이지 단위로 잡는다.
+static void *pages(size_t size, size_t *bytes) {
+    *bytes = (size + PAGE - 1) / PAGE * PAGE;
+    return aligned_alloc(PAGE, *bytes);
 }
 
 lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
@@ -368,17 +371,16 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
     j->radius = minf(REACH_TILES * TILE - 1, MAX_BLUR * (float)(j->gw > j->gh ? j->gw : j->gh)); // 살펴보는 타일을 넘지 않는다
     const size_t n = (size_t)j->gw * (size_t)j->gh, tiles = (size_t)j->tw * (size_t)j->th;
     const int32_t bound = (int32_t)j->radius + 1;
-    j->margin = bound;
-    j->span = j->tw * TILE + 2 * bound; // 타일을 통째로 계산하므로 오른쪽 끝의 타일도 다 담는다
-    j->plane_size = (size_t)j->span * (size_t)(j->gh + 2 * bound);
+    const int32_t span = j->tw * TILE + 2 * bound; // 타일을 통째로 계산하므로 오른쪽 끝의 타일도 다 담는다
+    j->shape = (gather_shape){j->gw, j->gh, j->tw, span, bound, span * (j->gh + 2 * bound), 0};
     j->focus = malloc((size_t)focus_count * sizeof(lb_point));
     j->color = malloc(n * 3 * sizeof(float));
-    j->planes = calloc(j->plane_size * 8, sizeof(float));
+    j->planes = pages((size_t)j->shape.plane_size * 8 * sizeof(float), &j->planes_bytes);
     j->depth = malloc(n * sizeof(float));
     j->circle = malloc(n * sizeof(float));
     j->slope = malloc(n * sizeof(float));
     j->base = malloc(n * sizeof(float));
-    j->blurred = malloc(n * 4 * sizeof(float));
+    j->blurred = pages(n * 4 * sizeof(float), &j->blurred_bytes);
     j->reach = calloc(tiles, sizeof(float));
     j->offsets = malloc((size_t)(2 * bound + 1) * (size_t)(2 * bound + 1) * sizeof(offset));
     j->guide = malloc(n * sizeof(float));
@@ -391,6 +393,7 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
         return NULL;
     }
     memcpy(j->focus, focus, (size_t)focus_count * sizeof(lb_point));
+    memset(j->planes, 0, j->planes_bytes);
 
     for (int32_t y = -bound; y <= bound; y++) {
         for (int32_t x = -bound; x <= bound; x++) {
@@ -403,10 +406,10 @@ lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
                 if (place) continue;
                 o.area = 5;
             }
-            j->offsets[j->offset_count++] = o;
+            j->offsets[j->shape.offset_count++] = o;
         }
     }
-    qsort(j->offsets, (size_t)j->offset_count, sizeof(offset), by_length);
+    qsort(j->offsets, (size_t)j->shape.offset_count, sizeof(offset), by_length);
     return j;
 }
 
@@ -431,8 +434,16 @@ void lb_destroy(lb_job *job) {
 
 int32_t lb_pass_count(void) { return PASS_COUNT; }
 
+int32_t lb_gather_pass(void) { return GATHER_PASS; }
+
+lb_gather lb_gather_data(lb_job *j) {
+    return (lb_gather){j->gw, j->gh, {&j->shape, sizeof j->shape}, {j->planes, j->planes_bytes},
+        {j->reach, (size_t)j->tw * (size_t)j->th * sizeof(float)}, {j->offsets, (size_t)j->shape.offset_count * sizeof(offset)},
+        {j->blurred, j->blurred_bytes}};
+}
+
 int32_t lb_pass_rows(const lb_job *job, int32_t pass) {
-    return pass == 0 || pass == 2 ? job->gh : pass == 1 ? 1 : job->height;
+    return pass == 0 || pass == GATHER_PASS ? job->gh : pass == 1 ? 1 : job->height;
 }
 
 // 사진과 거리, 물체를 축소한다.
@@ -518,11 +529,11 @@ static void gather_rows(const lb_job *j, int32_t first, int32_t last) {
             const float reach = j->reach[(size_t)(y / TILE) * j->tw + tile] + 0.5f;
             const float *depth = plane_row(j, 6, y) + left, *own = plane_row(j, 7, y) + left;
             float red[TILE] = {0}, green[TILE] = {0}, blue[TILE] = {0}, total[TILE] = {0}, front[TILE] = {0};
-            for (int32_t k = 0; k < j->offset_count && j->offsets[k].length < reach; k++) {
+            for (int32_t k = 0; k < j->shape.offset_count && j->offsets[k].length < reach; k++) {
                 const offset o = j->offsets[k];
-                const ptrdiff_t step = (ptrdiff_t)o.y * j->span + o.x;
+                const ptrdiff_t step = (ptrdiff_t)o.y * j->shape.span + o.x;
                 const float *color = plane_row(j, o.area > 1 ? 3 : 0, y) + left + step;
-                const float *color_g = color + j->plane_size, *color_b = color_g + j->plane_size;
+                const float *color_g = color + j->shape.plane_size, *color_b = color_g + j->shape.plane_size;
                 const float *other = depth + step, *circles = own + step;
                 for (int n = 0; n < TILE; n++) {
                     // 뒤에 있는 것은 앞의 선명한 것 위로 번지지 않는다.
@@ -585,6 +596,6 @@ static void blend_rows(const lb_job *j, int32_t first, int32_t last) {
 void lb_run(lb_job *job, int32_t pass, int32_t first, int32_t last) {
     if (pass == 0) shrink_rows(job, first, last);
     else if (pass == 1) measure(job);
-    else if (pass == 2) gather_rows(job, first, last);
+    else if (pass == GATHER_PASS) gather_rows(job, first, last);
     else if (pass == 3) blend_rows(job, first, last);
 }

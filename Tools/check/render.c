@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include "engine_shapes.h"
 #include "gr_engine.h"
 
 int main(int count, char **args) {
@@ -16,7 +17,7 @@ int main(int count, char **args) {
     FILE *file = fopen(args[1], "rb");
     if (!file || !source || !result || fread(source, 8, pixels, file) != pixels) return 2;
     fclose(file);
-    static uint8_t lut[GR_LUT_SIZE * GR_LUT_SIZE * GR_LUT_SIZE * 6 + 1];
+    static uint8_t lut[LUT_NODES * 6 + 1];
     gr_look *look = NULL;
     if (getenv("LUT") || getenv("PRINT")) {
         size_t length = 0;
