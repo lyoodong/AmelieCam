@@ -8,7 +8,7 @@
 ## 사진이 만들어지는 순서
 
 1. **RAW 풀기** `LinearPhoto.swift`: 아이폰의 톤 보정, 윤곽 강조, 어두운 곳 밝히기를 모두 끄고 빛의 양 그대로 편다. RAW에 적힌 기준 노출로 거리를 추정할 그림의 밝기를 맞춘다.
-2. **배경 흐림** `LensBlur.swift`, `lens_blur.c`: Depth Anything V2로 거리를 추정해 초점 밖을 흐린다. 렌즈와 흐림이 같은 초점을 쓴다(`SubjectTracker.swift`).
+2. **배경 흐림** `LensBlur.swift`, `lens_blur.c`, `Engine.metal`: Depth Anything V2로 거리를 추정해 초점 밖을 흐린다. 렌즈와 흐림이 같은 초점을 쓴다(`SubjectTracker.swift`).
    - 거리는 뉴럴 엔진으로 계산한다. 새로 깔거나 업데이트한 뒤 첫 실행에서는 스플래시를 띄우고 최대 1분 기다리며, GPU보다 빠르고 결과가 같은지 한 번 확인한다. 그다음부터는 바로 뉴럴 엔진으로 시작한다.
    - 1분 안에 끝나지 않으면 GPU로 시작하고 뒤에서 다시 시도한다(켤 때마다 모두 세 번). 물체 찾기가 5초 안에 끝나지 않으면 건너뛰어 저장을 막지 않는다.
    - 누르지 않으면: 장면의 주된 물체를 찾아 맞춘다. 얼굴을 따로 찾지는 않고, 뚜렷한 물체가 없으면 한가운데에 맞춘다.
@@ -21,6 +21,8 @@
 4. **색, 선명도, 입자** `gr_engine.c`, `gr_curve.h`: GR 기준 노출로 현상하면서 밝은 하늘은 눌러 담고, GR의 밝기 곡선을 채널마다 똑같이 입히고 가는 디테일을 살린 뒤, 색 없이 밝기만 흔드는 입자를 더한다.
 5. **룩** `gr_engine.c`, `Film.swift`: 고른 필름의 LUT와 인화지 효과를 따로 켜서 입힌다. 둘 다 끄면 리코의 색 그대로다.
 6. 든 방향대로 세워 sRGB HEIC로 저장한다. 셀카는 화면에서 본 대로 좌우를 뒤집는다.
+
+흐림에서 가장 오래 걸리는 계산과 촬영 화면의 색은 GPU로 계산한다(`GPUEngine.swift`, `Engine.metal`). C와 같은 식, 같은 순서라 결과가 바이트까지 같고, GPU를 쓸 수 없을 때는 C로 계산한다. 한쪽을 고치면 다른 쪽도 고친다.
 
 ## 값의 근거
 
@@ -45,6 +47,7 @@
 |---|---|
 | Swift, Xcode 프로젝트 | `cd Tools/check && npm install --no-package-lock` 후 `node --liftoff-only Tools/check/check.js` |
 | C 엔진 | `python3 Tools/check/engine.py` (gcc 필요, 20초) |
+| C 엔진, `Engine.metal` | `sh Tools/check/gpu.sh` (맥 필요) |
 
 ## 라이선스
 
