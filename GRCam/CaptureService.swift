@@ -201,8 +201,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
         whenIdle { [self] in
             clearFocus()
             focusSource = locks ? .locked : .following
-            subject = sensorPoint(point)
-            setPointOfInterest(sensorPoint(point))
+            subject = point
+            setPointOfInterest(point)
             tracker.follow(point, report: makeReport())
             guard locks else { return }
             let id = focusID
@@ -223,7 +223,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
             self.focal = focal
             tracker.look(within: area)
             // 따라가던 물체가 밖으로 나갔는지는 tracker가 알려 준다.
-            guard focusSource == .auto || focusSource == .lost, !area.contains(sensorPoint(focusPoint)) else { return }
+            guard focusSource == .auto || focusSource == .lost, !area.contains(focusPoint) else { return }
             whenIdle { [self] in focusAutomatically() }
         }
     }
@@ -264,13 +264,11 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private func subjectChanged(_ event: SubjectTracker.Event, id: Int) {
         guard id == focusID else { return }
         switch event {
-        case .found(let point):
+        case .found(let place):
             // 밝기는 장면 전체로 재던 대로 두고 렌즈만 옮긴다.
-            let place = sensorPoint(point)
             if !isCapturing, isAway(place, by: 1) { setPointOfInterest(place, exposes: false) }
-        case .moved(let point):
+        case .moved(let place):
             // 손떨림에는 렌즈를 움직이지 않고, 초점 영역의 3할보다 많이 벗어나면 다시 맞춘다. 찍는 중에는 그대로 둔다.
-            let place = sensorPoint(point)
             subject = place
             if !isCapturing, focusSource == .following, isAway(place, by: 0.3) { setPointOfInterest(place) }
         case .lost where focusSource == .locked:
@@ -305,11 +303,6 @@ final class CaptureService: NSObject, @unchecked Sendable {
         sessionQueue.async { [self] in
             if isCapturing { postponedFocus = change } else { change() }
         }
-    }
-
-    /// 영상과 센서의 좌표를 서로 바꾼다. 셀카 영상은 센서를 위아래로 뒤집은 모습이다(반 바퀴 돌린 뒤 거울처럼 뒤집음).
-    private func sensorPoint(_ point: CGPoint) -> CGPoint {
-        input?.device.position == .front ? CGPoint(x: point.x, y: 1 - point.y) : point
     }
 
     /// 영상에서 사진에 담기는 영역(0~1).
@@ -351,7 +344,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
                 session.addOutput(videoOutput)
             }
             if let connection = videoOutput.connection(with: .video) {
-                // 촬영 화면이 가로라서 앞뒤 모두 센서 방향을 그대로 쓴다. 거울처럼 뒤집지 않아 프리뷰가 저장본과 좌우·상하 모두 같다.
+                // 촬영 화면이 가로라서 앞뒤 모두 센서 방향을 그대로 쓴다. 거울처럼 뒤집지 않아 프리뷰가 저장본과 좌우·상하 모두 같고, 영상의 좌표가 곧 센서의 좌표다.
                 if connection.isVideoRotationAngleSupported(0) { connection.videoRotationAngle = 0 }
                 if connection.isVideoMirroringSupported {
                     connection.automaticallyAdjustsVideoMirroring = false // 먼저 끄지 않고 아래 값을 바꾸면 앱이 종료된다
