@@ -52,6 +52,7 @@ final class PhotoDeveloper: @unchecked Sendable {
     /// 화각대로 자르고, 초점 밖을 흐리고, 리코의 색과 HDF, 입자, 룩을 입힌 뒤 HEIF로 인코딩한다. 촬영 메타데이터는 유지한다.
     func encodePhoto(_ photoData: Data, isRAW: Bool, metadata: [String: Any], info: CaptureInfo) -> Data? {
         DevelopStep.enter(.raw)
+        let startedAt = ProcessInfo.processInfo.systemUptime
         let shot = info.shot
         guard let input = isRAW ? LinearPhoto(raw: photoData) : LinearPhoto(processed: photoData) else { return nil }
         let extent = input.image.extent, area = Frame.area(in: extent, equivalent: info.equivalent, focal: shot.focal)
@@ -96,6 +97,7 @@ final class PhotoDeveloper: @unchecked Sendable {
             // near와 far는 아이폰이 기록한 초점 거리의 범위(m), tof는 LiDAR로 잰 거리와 그 확신이다. 애플이 문서로 약속한 값은 아니고, 없으면 -1이다.
             // af는 초점이 잡힐 때까지 기다린 시간(초)이고, 1이 넘으면 잡지 못하고 찍은 것이다. smudge는 렌즈 얼룩이다.
             // model은 첫 거리 모델을 준비하는 데 걸린 시간(초)이고 아직 끝나지 않았으면 -1, unit은 0이면 GPU, 1이면 CPU, 2면 뉴럴 엔진이다.
+            // shot은 셔터를 누르고 아이폰이 사진을 넘겨줄 때까지, ready는 현상을 시작할 때까지 걸린 시간(초)이다. 그 뒤는 단계마다 걸린 시간이고, before 뒤는 바로 앞 사진의 것이다.
             // neural은 뉴럴 엔진을 준비한 시간(초), 시험 그림을 뉴럴 엔진과 첫 모델로 계산한 시간(초), 두 결과가 다른 정도다. 준비 시간이 음수면 LensBlur.NeuralReport를 본다.
             let model = lensBlur.status
             let look = shot.film.map { "\($0.rawValue)\(shot.version(of: $0) + 1)" } ?? "none"
@@ -108,7 +110,8 @@ final class PhotoDeveloper: @unchecked Sendable {
                 + String(format: "focus %.2f %.2f tap %d af %.2f smudge %d selfie %d dist %.2f points %d ",
                          focus.points[0].x, focus.points[0].y, info.focusSource.rawValue, info.focusWait, info.smudge,
                          shot.isSelfie ? 1 : 0, 1 / max(focus.diopters, 0.01), focus.points.count)
-                + Self.appleFocus(in: metadata) + DevelopStep.timings
+                + Self.appleFocus(in: metadata) + String(format: "shot %.2f ready %.2f ", info.captureTime, startedAt - info.pressedAt)
+                + DevelopStep.timings
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
         properties[kCGImagePropertyMakerAppleDictionary as String] = nil

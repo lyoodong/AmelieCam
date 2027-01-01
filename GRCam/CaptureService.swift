@@ -27,8 +27,12 @@ struct CaptureInfo {
     var lensPosition: Float = 0
     /// 렌즈가 초점을 맞춘 거리(m)의 역수. 멀수록 0에 가깝다.
     var diopters: Float = 0
+    /// 셔터를 누른 때. 기기가 켜진 뒤의 시간(초)이다.
+    var pressedAt = ProcessInfo.processInfo.systemUptime
     /// 셔터를 누르고 초점이 잡힐 때까지 기다린 시간(초).
     var focusWait = 0.0
+    /// 셔터를 누르고 아이폰이 사진을 넘겨줄 때까지 걸린 시간(초).
+    var captureTime = 0.0
     /// 초점을 맞춘 곳. 센서 전체 기준 0~1 좌표다.
     var focus = CGPoint(x: 0.5, y: 0.5)
     var focusSource = FocusSource.auto
@@ -122,12 +126,12 @@ final class CaptureService: NSObject, @unchecked Sendable {
     }
 
     func capture(_ shot: ShotSettings, rotationAngle: CGFloat, uprightTurns: Int) {
+        let pressedAt = ProcessInfo.processInfo.systemUptime
         sessionQueue.async { [self] in
             isCapturing = true
-            let pressed = DispatchTime.now()
-            whenFocused(by: pressed + Self.focusPatience) { [self] in
-                let waited = Double(DispatchTime.now().uptimeNanoseconds - pressed.uptimeNanoseconds) / 1e9
-                take(CaptureInfo(shot: shot, angle: rotationAngle, uprightTurns: uprightTurns, equivalent: equivalent, focusWait: waited))
+            whenFocused(by: .now() + Self.focusPatience) { [self] in
+                take(CaptureInfo(shot: shot, angle: rotationAngle, uprightTurns: uprightTurns, equivalent: equivalent,
+                                 pressedAt: pressedAt, focusWait: ProcessInfo.processInfo.systemUptime - pressedAt))
             }
         }
     }
@@ -498,6 +502,7 @@ extension CaptureService: AVCapturePhotoCaptureDelegate {
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         isDelivered = true
+        pending.captureTime = ProcessInfo.processInfo.systemUptime - pending.pressedAt
         if let error {
             onPhoto?(.failure(error), pending)
         } else {

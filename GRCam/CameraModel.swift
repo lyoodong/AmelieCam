@@ -1,4 +1,5 @@
 import AVFoundation
+import os
 import Photos
 import SwiftUI
 
@@ -318,9 +319,10 @@ final class CameraModel: ObservableObject {
         case album = "사진 앱에는 저장했지만 앱 안의 목록에는 넣지 못했습니다."
     }
 
-    /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장 → 앱 안 목록에 추가.
+    /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장과 앱 안 목록에 추가(함께).
     private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, info: CaptureInfo,
                                             developer: PhotoDeveloper) -> Result<SavedPhoto, DevelopError> {
+        defer { DevelopStep.enter(.rest) }
         guard case .success(let photo) = result else { return .failure(.capture) }
         guard let data = photo.fileDataRepresentation(),
               let output = developer.encodePhoto(data, isRAW: photo.isRawPhoto, metadata: photo.metadata, info: info) else {
@@ -334,14 +336,21 @@ final class CameraModel: ObservableObject {
         let authorization = PHPhotoLibrary.authorizationStatus(for: .addOnly)
         guard authorization == .authorized || authorization == .limited else { return .failure(.permission) }
 
-        do {
-            try PHPhotoLibrary.shared().performChangesAndWait {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: output, options: nil)
-            }
-        } catch {
+        // 사진 앱이 저장하는 동안 앱 안에서 볼 사본도 만든다.
+        let copy = OSAllocatedUnfairLock<SavedPhoto?>(initialState: nil), copying = DispatchGroup()
+        DispatchQueue.global(qos: .userInitiated).async(group: copying) {
+            let added = try? PhotoStore.add(output)
+            copy.withLock { $0 = added }
+        }
+        let isSaved = (try? PHPhotoLibrary.shared().performChangesAndWait {
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: output, options: nil)
+        }) != nil
+        copying.wait()
+        let added = copy.withLock { $0 }
+        guard isSaved else {
+            if let added { try? PhotoStore.remove(added) } // 사진 앱에 없는 사진이 목록에 남지 않게 한다
             return .failure(.save)
         }
-        guard let saved = try? PhotoStore.add(output) else { return .failure(.album) }
-        return .success(saved)
+        return added.map { .success($0) } ?? .failure(.album)
     }
 }
