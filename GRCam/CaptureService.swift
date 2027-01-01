@@ -360,7 +360,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
                     connection.isVideoMirrored = isFront
                 }
             }
-            // 저장하는 사진은 뒤집지 않는다. 글자가 바로 읽히고 아이폰 기본 카메라의 처음 설정과 같다.
+            // 여기서는 뒤집지 않는다. RAW에도 똑같이 적용되도록 셀카의 좌우 반전은 현상할 때 한다.
             if let connection = photoOutput.connection(with: .video), connection.isVideoMirroringSupported {
                 connection.automaticallyAdjustsVideoMirroring = false
                 connection.isVideoMirrored = false

@@ -52,8 +52,9 @@ final class PhotoDeveloper: @unchecked Sendable {
         let shot = info.shot
         guard let input = isRAW ? LinearPhoto(raw: photoData) : LinearPhoto(processed: photoData) else { return nil }
         let extent = input.image.extent, area = Frame.area(in: extent, equivalent: info.equivalent, focal: shot.focal)
-        // GR처럼 든 방향대로 세워서 저장한다.
-        let upright = input.image.cropped(to: area).oriented(Frame.orientation(turns: info.uprightTurns))
+        // GR처럼 든 방향대로 세워서 저장한다. 셀카는 촬영 화면에서 본 대로 좌우를 뒤집는다.
+        let turned = input.image.cropped(to: area).oriented(Frame.orientation(turns: info.uprightTurns))
+        let upright = shot.isSelfie ? turned.oriented(.upMirrored) : turned
         var source = LinearPixels(width: Int(upright.extent.width.rounded()), height: Int(upright.extent.height.rounded()))
         render(upright, width: source.width, height: source.height, into: &source.data,
                pixelBytes: 8, format: .RGBAh, colorSpace: LinearPixels.colorSpace)
@@ -123,12 +124,13 @@ final class PhotoDeveloper: @unchecked Sendable {
         return String(format: "near %.2f far %.2f tof %d %d ", range.first ?? -1, range.last ?? -1, depth, confidence)
     }
 
-    /// 렌즈가 초점을 맞춘 곳을, 잘라서 세운 사진의 좌표로 바꾼다.
+    /// 렌즈가 초점을 맞춘 곳을, 잘라서 세운 사진의 좌표로 바꾼다. 셀카는 사진처럼 좌우를 뒤집는다.
     private static func focus(of info: CaptureInfo, area: CGRect) -> CGPoint {
         let point = info.focus
         let turned = info.angle == 180 ? CGPoint(x: 1 - point.x, y: 1 - point.y) : point
         var result = CGPoint(x: (turned.x - area.minX) / area.width, y: (turned.y - area.minY) / area.height)
         for _ in 0..<info.uprightTurns { result = CGPoint(x: 1 - result.y, y: result.x) }
+        if info.shot.isSelfie { result.x = 1 - result.x }
         return result
     }
 
