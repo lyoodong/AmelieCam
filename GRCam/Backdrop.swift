@@ -65,10 +65,14 @@ struct BackdropView: View {
     /// 프리뷰의 자리.
     let photo: CGRect
 
-    /// 색이 퍼지는 거리. 프리뷰에서 화면 끝까지의 거리에 대한 비율이고, 그 바깥은 고르게 어둡다. 버튼 쪽으로 덜 번지게 절반으로 둔다.
-    private static let reach = 0.5
-    /// 퍼진 색이 끝나는 곳에서 덮는 검은색의 진하기.
-    private static let shade = Color.black.opacity(1 - BackdropColor.far / BackdropColor.near)
+    /// 색이 퍼지는 거리. 프리뷰에서 화면 끝까지의 거리에 대한 비율이고, 그 바깥은 고르게 어둡다.
+    /// 끝으로 갈수록 천천히 사라지게 해서, 화면 끝까지 고르게 퍼질 때의 절반만 밝으면서도 끊긴 자리가 보이지 않는다.
+    private static let reach = 0.8
+    /// 프리뷰 옆에서 퍼진 색이 끝나는 곳까지, 그 위에 덮는 검은색의 진하기.
+    private static let shades: [Gradient.Stop] = (0...12).map { step in
+        let place = Double(step) / 12, left = (1 - place) * (1 - place)
+        return Gradient.Stop(color: .black.opacity((1 - BackdropColor.far / BackdropColor.near) * (1 - left)), location: reach * place)
+    }
 
     var body: some View {
         let value = backdrop.color.value
@@ -77,15 +81,12 @@ struct BackdropView: View {
             .animation(.easeInOut(duration: 1.2), value: backdrop.color)
             .overlay {
                 HStack(spacing: 0) {
-                    Self.fade(from: .trailing, to: .leading).frame(width: max(0, photo.minX))
+                    LinearGradient(stops: Self.shades, startPoint: .trailing, endPoint: .leading)
+                        .frame(width: max(0, photo.minX))
                     Color.clear.frame(width: photo.width)
-                    Self.fade(from: .leading, to: .trailing)
+                    LinearGradient(stops: Self.shades, startPoint: .leading, endPoint: .trailing)
                 }
                 .animation(.easeInOut(duration: 0.25), value: photo)
             }
-    }
-
-    private static func fade(from start: UnitPoint, to end: UnitPoint) -> LinearGradient {
-        LinearGradient(stops: [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: shade, location: reach)], startPoint: start, endPoint: end)
     }
 }
