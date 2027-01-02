@@ -141,9 +141,11 @@ kernel void blur_blend(constant blur_shape &s [[buffer(0)]], const device ushort
     const int32_t r0 = py.i0 * s.gw, r1 = py.i1 * s.gw;
     const float around = minf(minf(circles[r0 + px.i0], circles[r0 + px.i1]), minf(circles[r1 + px.i0], circles[r1 + px.i1]));
     float amount = smooth(BLUR_SEEN, BLUR_FULL, maxf(circle_at(s, depth), around));
+    // 물체의 윤곽에서는 둘레의 가장 선명한 쪽을 따라, 축소한 거리보다 또렷하게 가른다.
     if (amount > 0 && s.subject_width)
-        amount *= 1 - subject_at(subject, s.subject_width, locate(x, float(s.subject_width) / float(s.width), s.subject_width),
-                                 locate(y, float(s.subject_height) / float(s.height), s.subject_height));
+        amount += (smooth(BLUR_SEEN, BLUR_FULL, around) - amount) *
+            subject_at(subject, s.subject_width, locate(x, float(s.subject_width) / float(s.width), s.subject_width),
+                       locate(y, float(s.subject_height) / float(s.height), s.subject_height));
     amount = maxf(amount, front);
     ushort4 out = in;
     if (amount > 0)

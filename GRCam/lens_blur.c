@@ -247,8 +247,9 @@ static inline float circle_at(const lb_job *j, float depth) {
     return c / __builtin_sqrtf(1 + t * t);
 }
 
-// 거리의 추정은 물체의 윤곽 밖으로 조금 번진다. 그대로 두면 배경이 물체 둘레에서만 선명하게 남으므로,
-// 윤곽 바깥의 띠에는 더 바깥에 있는 배경의 거리를 넣는다.
+// 추정한 거리의 경계는 물체의 윤곽과 조금 어긋난다. 그대로 두면 배경이 물체 둘레에서만 선명하게 남거나 물체의 가장자리가 뭉개지므로,
+// 윤곽 바깥의 띠에는 더 바깥에 있는 배경의 거리를, 안쪽의 띠에는 더 안에 있는 물체의 거리를 넣는다.
+// 물체의 안이라도 얼마나 흐릴지는 거리로만 정한다. 손과 그 아래의 키보드처럼 앞뒤로 떨어진 것이 한 물체로 묶이기도 한다.
 static void subject_sums(lb_job *j, int32_t first, int32_t last) {
     for (int32_t y = first; y < last; y++) sum_row(j, 0, y, j->inside + (size_t)y * j->gw);
 }
@@ -257,30 +258,41 @@ static void subject_sums_down(lb_job *j, int32_t first, int32_t last) { sum_down
 
 static void outside_sums(lb_job *j, int32_t first, int32_t last) {
     for (int32_t y = first; y < last; y++) {
-        const mean_row subject = mean_of(j, 0, y, SUBJECT_BAND);
+        const mean_row subject = mean_of(j, 0, y, SUBJECT_BAND), deep = mean_of(j, 0, y, SUBJECT_BAND + EDGE_RADIUS);
         const float *depth = j->depth + (size_t)y * j->gw;
-        float *near_subject = j->work[0] + (size_t)y * j->gw, *outside = j->work[1] + (size_t)y * j->gw;
+        float *near_subject = j->work[0] + (size_t)y * j->gw, *outside = j->work[1] + (size_t)y * j->gw, *within = j->work[2] + (size_t)y * j->gw;
         for (int32_t x = 0; x < j->gw; x++) {
             near_subject[x] = mean_at(&subject, x);
             outside[x] = near_subject[x] < 1e-4f ? 1 : 0;
+            // 윤곽에서 깊이 들어간 곳일수록 크게 친다(16제곱). 팔처럼 가는 곳에서는 한가운데를 따른다.
+            float trust = mean_at(&deep, x);
+            for (int n = 0; n < 4; n++) trust *= trust;
+            within[x] = j->inside[(size_t)y * j->gw + x] > 0.5f ? trust : 0;
         }
         sum_row(j, 1, y, outside);
-        for (int32_t x = 0; x < j->gw; x++) outside[x] *= depth[x];
+        sum_row(j, 3, y, within);
+        for (int32_t x = 0; x < j->gw; x++) {
+            outside[x] *= depth[x];
+            within[x] *= depth[x];
+        }
         sum_row(j, 2, y, outside);
+        sum_row(j, 4, y, within);
     }
 }
 
-static void outside_sums_down(lb_job *j, int32_t first, int32_t last) { for (int32_t i = 1; i < 3; i++) sum_down(j, i, first, last); }
+static void outside_sums_down(lb_job *j, int32_t first, int32_t last) { for (int32_t i = 1; i < 5; i++) sum_down(j, i, first, last); }
 
 static void clear_band(lb_job *j, int32_t first, int32_t last) {
     for (int32_t y = first; y < last; y++) {
-        const mean_row weights = mean_of(j, 1, y, SUBJECT_BAND * 2 + 2), depths = mean_of(j, 2, y, SUBJECT_BAND * 2 + 2);
+        const int32_t around = SUBJECT_BAND * 2 + 2;
+        const mean_row weights[2] = {mean_of(j, 1, y, around), mean_of(j, 3, y, around)}, depths[2] = {mean_of(j, 2, y, around), mean_of(j, 4, y, around)};
         for (int32_t x = 0; x < j->gw; x++) {
             const size_t i = (size_t)y * j->gw + x;
-            if (j->work[0][i] < 1e-4f || j->inside[i] > 0.5f) continue;
-            const float weight = mean_at(&weights, x);
-            if (weight < 0.02f) continue;
-            j->depth[i] = j->base[i] = mean_at(&depths, x) / weight;
+            const int is_inside = j->inside[i] > 0.5f;
+            if (j->work[0][i] < 1e-4f || j->work[0][i] > 1 - 1e-4f) continue;
+            const float weight = mean_at(&weights[is_inside], x);
+            if (weight < (is_inside ? 1e-5f : 0.02f)) continue;
+            j->depth[i] = j->base[i] = mean_at(&depths[is_inside], x) / weight;
             j->slope[i] = 0;
         }
     }
@@ -372,7 +384,7 @@ static void close_gaps(lb_job *j, int32_t first, int32_t last) {
                 j->depth[i] = j->base[i] = near_depth - depth < depth - far_depth ? near_depth : far_depth;
                 j->slope[i] = 0;
             }
-            j->circle[i] = circle_at(j, j->depth[i]) * (1 - j->inside[i]);
+            j->circle[i] = circle_at(j, j->depth[i]);
         }
     }
 }
@@ -663,8 +675,10 @@ static void blend_rows(lb_job *j, int32_t first, int32_t last) {
                                       minf(j->circle[r1 + px.i0], j->circle[r1 + px.i1]));
             const float circle = maxf(circle_at(j, depth), around);
             float amount = smooth(BLUR_SEEN, BLUR_FULL, circle);
+            // 물체의 윤곽에서는 둘레의 가장 선명한 쪽을 따라, 축소한 거리보다 또렷하게 가른다.
             if (amount > 0 && j->subject)
-                amount *= 1 - subject_at(j, locate(x, (float)j->subject_width / (float)j->width, j->subject_width), my);
+                amount += (smooth(BLUR_SEEN, BLUR_FULL, around) - amount) *
+                    subject_at(j, locate(x, (float)j->subject_width / (float)j->width, j->subject_width), my);
             amount = maxf(amount, front);
             for (int c = 0; c < 3; c++) {
                 const float soft = sample(j->blurred + r0 * 4 + c, j->blurred + r1 * 4 + c, 4, px, py.f);

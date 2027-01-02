@@ -30,7 +30,7 @@ void lb_destroy(lb_job *job);
 // 초점과 물체를 정한다. lb_aim_pass()번 패스를 실행하기 전까지 부르면 되므로, 그 앞의 패스는 물체를 찾는 동안 미리 실행할 수 있다.
 // focus: 선명해야 하는 곳. 여러 곳이면 그 사이의 거리도 모두 선명하다.
 // diopters: focus 가운데 가장 가까운 곳까지의 거리(m)의 역수. 멀리 맞출수록 덜 흐리다.
-// subject: 초점이 맞은 물체를 255로 칠한 같은 구도의 그림. 거리와 상관없이 통째로 선명하다. 없으면 NULL. lb_destroy까지 살아 있어야 한다.
+// subject: 초점이 맞은 물체를 255로 칠한 같은 구도의 그림. 윤곽을 또렷하게 가르는 데 쓰고, 안쪽도 거리만큼 흐려진다. 없으면 NULL. lb_destroy까지 살아 있어야 한다.
 // 값이 잘못됐거나 메모리가 모자라면 0을 돌려준다.
 int32_t lb_aim(lb_job *job, const lb_point *focus, int32_t focus_count, float diopters,
                const uint8_t *subject, int32_t subject_width, int32_t subject_height);

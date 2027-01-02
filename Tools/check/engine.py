@@ -281,7 +281,8 @@ with tempfile.TemporaryDirectory() as name:
     uneven = swing(disc) / (sum(disc) / len(disc))
     report(18 < radius < 32 and uneven < 0.05, f"먼 조명: 반지름 {radius:.0f}픽셀의 원으로 번지고, 안의 밝기 차이 {uneven * 100:.0f}%")
 
-    # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 물체를 주면 먼 곳에서도 그 안은 원본 그대로여야 한다.
+    # 왼쪽은 가깝고 오른쪽은 먼 줄무늬. 왼쪽에 초점을 맞춘다. 물체를 주어도 그 안의 먼 곳은 거리만큼 흐려야 한다.
+    # 추정한 거리의 경계가 물체의 윤곽과 조금 어긋나면 윤곽을 따라야 한다. 안쪽은 선명하고 바깥은 흐리다.
     depth.write_bytes(b"".join(struct.pack("<f", 5.0 if x < 20 else 1.0) for _ in range(30) for x in range(40)))
     subject = folder / "subject.gray"
     for width, height in ((480, 360), (1700, 1275), (900, 1200)):
@@ -294,9 +295,17 @@ with tempfile.TemporaryDirectory() as name:
                f"배경 흐림 {width}x{height}: 초점 안은 원본 그대로, 밖의 줄무늬 대비 0.79 → {swing(shown[outside]):.2f}")
         subject.write_bytes(bytes(255 if x < width * 3 // 4 else 0 for x in range(width)) * height)
         shown = line(blur(width, height, depth, (40, 30), 0.25, 0.5, DIOPTERS=2, SUBJECT=subject), width, height // 2)
-        inside, outside = slice(width // 8, width * 23 // 32), slice(width * 13 // 16, width * 15 // 16)
-        report(shown[inside] == original[inside] and swing(shown[outside]) < 0.3,
-               f"물체 {width}x{height}: 물체 안은 원본 그대로, 밖의 줄무늬 대비 0.79 → {swing(shown[outside]):.2f}")
+        inside, behind, outside = slice(width // 8, width * 3 // 8), slice(width * 5 // 8, width * 11 // 16), slice(width * 13 // 16, width * 15 // 16)
+        report(shown[inside] == original[inside] and swing(shown[behind]) < 0.3 and swing(shown[outside]) < 0.3,
+               f"물체 {width}x{height}: 초점 안은 원본 그대로, 물체 안의 먼 곳 0.79 → {swing(shown[behind]):.2f}, 밖 {swing(shown[outside]):.2f}")
+        fine = folder / "fine.f32" # 거리 모델의 출력과 같은 크기
+        fine.write_bytes(struct.pack("<1036f", *(5.0 if x < 518 else 1.0 for x in range(1036))) * 784)
+        for shift in (-1, 1):
+            edge = width // 2 + shift * max(width, height) // 128
+            subject.write_bytes(bytes(255 if x < edge else 0 for x in range(width)) * height)
+            shown = line(blur(width, height, fine, (1036, 784), 0.25, 0.5, DIOPTERS=2, SUBJECT=subject), width, height // 2)
+            kept, blurred = swing(shown[edge - 18:edge - 4]), swing(shown[edge + 8:edge + 32])
+            report(kept > 0.7 and blurred < 0.45, f"물체의 윤곽 {width}x{height}, 거리와 {edge - width // 2:+d}픽셀 어긋남: 안쪽 {kept:.2f}, 바깥 {blurred:.2f}")
 
     # 손이 떨리고 밝기가 달라도 자리를 찾아야 하고, 가운데의 물체만 움직이면 가장 다른 칸이 낮아야 한다.
     for dx, dy, turn, light, moved in ((0, 0, 0, 1, 0), (0.02, -0.01, 0, 0.4, 0), (-0.03, 0.03, 0.02, 0.7, 0), (0.07, 0.05, 0, 1, 0), (0.01, 0, 0, 1, 0.1)):

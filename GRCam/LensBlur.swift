@@ -454,7 +454,7 @@ final class LensBlur: @unchecked Sendable {
         let values: [UInt8]
     }
 
-    /// 초점이 놓인 물체를 사진에서 따낸다. 비스듬한 물체도 통째로 선명하게 두기 위해서다. 없으면 nil.
+    /// 초점이 놓인 물체를 사진에서 따낸다. 물체와 배경의 윤곽을 또렷하게 가르기 위해서다. 없으면 nil.
     private func findSubject(at points: [lb_point], vision: VNImageRequestHandler) -> Subject? {
         let request = VNGenerateForegroundInstanceMaskRequest()
         guard perform(request, on: vision), let found = request.results?.first else { return nil }
