@@ -52,27 +52,4 @@ typedef struct {
     int32_t width, height, radius, vertical;
 } spread_shape;
 
-// 흐림에 쓰는 사진과 그림의 크기, 정해진 초점
-typedef struct {
-    int32_t width, height, factor, gw, gh;
-    int32_t map_width, map_height, subject_width, subject_height; // 물체가 없으면 subject_width가 0이다
-    float highest, near_edge, far_edge, strength, radius;
-} blur_shape;
-
-// 흐림을 모을 때 살펴보는 이웃
-typedef struct {
-    int32_t x, y;
-    float length, area; // area: 이 점 하나가 대신하는 픽셀 수
-} offset;
-
-// 흐림을 모으는 데 쓰는 자료의 크기
-enum { TILE = 16 };
-typedef struct {
-    int32_t width, height;  // 축소한 사진
-    int32_t tiles;          // 한 줄의 타일 수
-    int32_t span, margin;   // 면의 한 줄 길이, 둘레에 두른 폭
-    int32_t plane_size;     // 면 하나의 크기
-    int32_t offset_count;
-} gather_shape;
-
 #endif

@@ -43,11 +43,6 @@ int32_t gr_gpu(gr_job *job, int32_t pass, gpu_step *steps);
 typedef struct { float middle, high; } gr_levels;
 typedef struct { float gain, shoulder; } gr_exposure;
 
-// HDF와 선명도 보정 없이 색만 입힌다. 거리와 물체를 찾는 데 쓰는 그림을 만든다.
-void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last);
-// gr_proxy를 GPU로 계산하는 방법. gain은 계산이 끝날 때까지 살아 있어야 한다. 0을 돌려주면 C로 계산한다.
-int32_t gr_proxy_gpu(const uint16_t *src, int32_t width, int32_t height, const float *gain, uint8_t *dst, gpu_step *step);
-
 // 촬영 화면용. 아이폰이 이미 처리한 영상(RGBA8 sRGB)을 GR의 색에 가깝게 바꾼다. gain은 빛의 양에 곱하는 값, shoulder는 밝은 곳을 누르는 정도, fade는 그림자를 드는 정도(0이면 안 듦)다.
 // 룩이 있으면 그 위에 입힌다. look은 만들 때만 읽는다.
 typedef struct gr_view gr_view;

@@ -25,8 +25,6 @@ struct CaptureInfo {
     var equivalent: CGFloat = 24
     /// 찍는 순간의 렌즈 위치. 0이 가장 가까운 초점이다.
     var lensPosition: Float = 0
-    /// 렌즈가 초점을 맞춘 거리(m)의 역수. 멀수록 0에 가깝다.
-    var diopters: Float = 0
     /// 셔터를 누른 때. 기기가 켜진 뒤의 시간(초)이다.
     var pressedAt = ProcessInfo.processInfo.systemUptime
     /// 셔터를 누르고 초점이 잡힐 때까지 기다린 시간(초).
@@ -35,16 +33,9 @@ struct CaptureInfo {
     var moments = ""
     /// 셔터를 누르고 아이폰이 사진을 넘겨줄 때까지 걸린 시간(초).
     var captureTime = 0.0
-    /// 초점을 맞춘 곳. 센서 전체 기준 0~1 좌표다.
-    var focus = CGPoint(x: 0.5, y: 0.5)
     var focusSource = FocusSource.auto
     /// 렌즈에 얼룩이 있으면 1, 없으면 0, 아이폰이 아직 모르거나 알려 주지 않으면 -1.
     var smudge = -1
-    /// 찍는 순간의 촬영 화면에서 미리 구한 거리.
-    var depth: DepthAhead.Shot?
-
-    /// 사진의 화각과 든 방향.
-    var framing: Framing { Framing(focal: shot.focal, isSelfie: shot.isSelfie, turns: (Int(angle / 90) + uprightTurns) % 4) }
 
     mutating func mark(_ moment: String) {
         moments += String(format: "\(moment) %.2f ", ProcessInfo.processInfo.systemUptime - pressedAt)
@@ -69,8 +60,6 @@ final class CaptureService: NSObject, @unchecked Sendable {
 
     /// 카메라 화면과, 화면 전체의 35mm 환산 화각(mm).
     var onFrame: ((CIImage, CGFloat) -> Void)?
-    /// 카메라에 사진을 맡기기 바로 전에 부른다.
-    var onShoot: (() -> DepthAhead.Shot)?
     var onPhoto: ((Result<AVCapturePhoto, Error>, CaptureInfo) -> Void)?
     var onCaptureFinished: (() -> Void)?
 
@@ -170,29 +159,15 @@ final class CaptureService: NSObject, @unchecked Sendable {
             connection.videoRotationAngle = info.angle
         }
         pending = info
-        pending.focus = subject ?? focusPoint // 초점을 기다리는 동안에도 물체는 움직인다
         pending.focusSource = focusSource
         if let device = input?.device {
             lockFocus(of: device)
             pending.lensPosition = device.lensPosition
-            pending.diopters = Self.diopters(of: device)
             pending.smudge = device.isLensSmudged.map { $0 ? 1 : 0 } ?? -1
         }
         isDelivered = false
-        pending.depth = onShoot?()
         pending.mark("call")
         photoOutput.capturePhoto(with: makeSettings(usesRAW: info.shot.usesRAW), delegate: self)
-    }
-
-    /// 렌즈 위치로 초점 거리를 어림한다. 렌즈는 거리의 역수에 비례해 움직인다.
-    /// 무한히 먼 곳의 위치는 애플이 알려 주지 않아 아이폰 15 프로로 찍은 먼 풍경 4장(0.757~0.776)에 맞췄다. 기종마다 조금 다를 수 있다.
-    /// 실제보다 높으면 먼 곳을 몇 미터 앞으로 잘못 보고 앞을 지나치게 흐리므로, 확실하지 않으면 낮은 쪽이 안전하다.
-    /// 앞면 카메라는 렌즈 위치와 거리의 관계를 모른다. 팔 길이(50cm)로 두고, 얼굴이 있으면 현상할 때 얼굴의 크기로 다시 잰다.
-    private static func diopters(of device: AVCaptureDevice) -> Float {
-        guard device.position == .back else { return 2 }
-        let infinity: Float = 0.775
-        let closest = device.minimumFocusDistance > 0 ? Float(device.minimumFocusDistance) / 1000 : 0.2
-        return max(0, 1 - device.lensPosition / infinity) / closest
     }
 
     private func makeSettings(usesRAW: Bool) -> AVCapturePhotoSettings {
@@ -471,7 +446,7 @@ final class CaptureService: NSObject, @unchecked Sendable {
         focusedAt = .now()
     }
 
-    /// 찍는 동안 렌즈가 움직이지 않게 한다. 흐림을 계산할 때 쓰는 렌즈 위치도 찍힌 사진과 같아진다.
+    /// 찍는 동안 렌즈가 움직이지 않게 한다.
     private func lockFocus(of device: AVCaptureDevice) {
         guard device.isFocusModeSupported(.locked), (try? device.lockForConfiguration()) != nil else { return }
         device.focusMode = .locked

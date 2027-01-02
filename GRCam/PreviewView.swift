@@ -1,26 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// 메인 스레드가 바꾸고 비디오 큐가 읽는 화각과 든 방향.
-final class PreviewFraming: @unchecked Sendable {
-    private let lock = NSLock()
-    private var framing: Framing
-
-    init(_ framing: Framing) { self.framing = framing }
-
-    func change(_ body: (inout Framing) -> Void) {
-        lock.lock()
-        defer { lock.unlock() }
-        body(&framing)
-    }
-
-    func get() -> Framing {
-        lock.lock()
-        defer { lock.unlock() }
-        return framing
-    }
-}
-
 final class PreviewView: UIView {
     private var current: PhotoDeveloper.Preview?
 

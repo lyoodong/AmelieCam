@@ -31,10 +31,6 @@ function checkProject() {
   const headers = Object.values(byType.XCBuildConfiguration).map((config) => config.buildSettings.SWIFT_OBJC_BRIDGING_HEADER).filter(Boolean).map((name) => String(name).replace(/"/g, ''));
   report(headers.length === 2 && headers.every((name) => fs.existsSync(path.join(root, name))), `브리징 헤더: ${headers.join(', ')}`);
 
-  // 이름이 어긋나면 빌드는 되지만 배경 흐림이 조용히 빠진다.
-  const model = fs.readFileSync(path.join(app, 'LensBlur.swift'), 'utf8').match(/modelName = "(\w+)"/)[1];
-  report(fs.existsSync(path.join(app, `${model}.mlpackage/Data/com.apple.CoreML/weights/weight.bin`)), `거리 추정 모델: ${model}`);
-
   // LUT가 빠지면 빌드도 되고 앱도 켜지지만, 고른 필름이 조용히 빠진다.
   const film = fs.readFileSync(path.join(app, 'Film.swift'), 'utf8'), folder = path.join(app, 'Assets.xcassets/LUT');
   const names = [...film.matchAll(/case \.(\w+): (\d+)$/gm)].flatMap(([, id, count]) => Array.from({ length: +count }, (_, i) => `${id}${i + 1}`));

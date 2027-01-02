@@ -6,9 +6,8 @@ final class GPUEngine: @unchecked Sendable {
     /// GPU를 쓸 수 없는 기기면 nil.
     static let shared = GPUEngine()
 
-    /// Engine.metal의 함수 가운데 lb_gpu와 gr_gpu가 부르는 것.
-    private static let kernels = ["blur_shrink", "blur_gather", "blur_blend", "develop_proxy", "develop_shrink", "develop_shrink_veil", "develop_spread",
-                                  "develop_tone", "develop_finish"]
+    /// Engine.metal의 함수 가운데 gr_gpu가 부르는 것.
+    private static let kernels = ["develop_shrink", "develop_shrink_veil", "develop_spread", "develop_tone", "develop_finish"]
     private static let page = Int(GPU_PAGE)
 
     let device: MTLDevice

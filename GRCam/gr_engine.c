@@ -160,21 +160,6 @@ static inline float expose(float v, float gain, float shoulder) {
     return scaled + (maxf(v, scaled) - scaled) * smooth(0.6f, 1, v);
 }
 
-
-void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last) {
-    for (size_t i = (size_t)first * (size_t)width; i < (size_t)last * (size_t)width; i++) {
-        for (int c = 0; c < 3; c++) dst[i * 4 + c] = (uint8_t)(tone(expose(maxf(half_to_float(src[i * 4 + c]), 0), gain, 0)) * 255 + 0.5f);
-        dst[i * 4 + 3] = 255;
-    }
-}
-
-int32_t gr_proxy_gpu(const uint16_t *src, int32_t width, int32_t height, const float *gain, uint8_t *dst, gpu_step *step) {
-    const size_t pixels = (size_t)width * (size_t)height;
-    if (!gpu_can_write(dst)) return 0;
-    *step = (gpu_step){"develop_proxy", (int32_t)pixels, 1, 4, {{gain, sizeof *gain}, {src, pixels * 8}, {dst, pixels * 4}, {CURVE, sizeof CURVE}}};
-    return 1;
-}
-
 // ---- 룩 ----
 
 // 인화지: 종이의 흰색은 원본보다 어둡고 검정은 조금 떠 있으며, 진한 색일수록 염료처럼 차분해진다.

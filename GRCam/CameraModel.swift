@@ -8,8 +8,6 @@ final class CameraModel: ObservableObject {
     enum Status { case starting, ready, denied, unavailable }
 
     @Published private(set) var status: Status = .starting
-    /// 새로 깔거나 업데이트한 뒤 첫 실행에서 거리 모델을 준비하는 동안 true. 스플래시를 띄운다.
-    @Published private(set) var isPreparing: Bool
     @Published private(set) var isBusy = false
     /// 찍었지만 아직 처리가 끝나지 않은 사진 수.
     @Published private var developing = 0
@@ -39,7 +37,8 @@ final class CameraModel: ObservableObject {
     let backdrop = Backdrop()
     private let service = CaptureService()
     private let developer: PhotoDeveloper
-    private let previewFraming: PreviewFraming
+    /// 촬영 화면의 화각. 메인 스레드가 바꾸고 비디오 큐가 읽는다.
+    private let previewFocal: OSAllocatedUnfairLock<FocalLength>
     private let photoQueue = DispatchQueue(label: "camera.photo", qos: .userInitiated)
     private var device: AVCaptureDevice?
     private var rotation: AVCaptureDevice.RotationCoordinator?
@@ -68,10 +67,8 @@ final class CameraModel: ObservableObject {
         shot.usesPrint = UserDefaults.standard.bool(forKey: Self.printKey)
         self.shot = shot
         developer.showLook(of: shot)
-        // 아이폰은 앱 빌드나 iOS가 바뀌면 모델을 다시 준비한다. 그때만 스플래시를 띄운다.
-        isPreparing = developer.needsSplash
-        let previewFraming = PreviewFraming(Framing(focal: shot.focal))
-        self.previewFraming = previewFraming
+        let previewFocal = OSAllocatedUnfairLock(initialState: shot.focal)
+        self.previewFocal = previewFocal
         let backdrop = self.backdrop
 
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
@@ -80,7 +77,7 @@ final class CameraModel: ObservableObject {
             let now = ProcessInfo.processInfo.systemUptime
             let samplesBackdrop = now - lastSample >= Backdrop.interval
             if samplesBackdrop { lastSample = now }
-            guard let frame = developer.preview(image, equivalent: equivalent, framing: previewFraming.get(),
+            guard let frame = developer.preview(image, equivalent: equivalent, focal: previewFocal.withLock { $0 },
                                                 samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
@@ -93,7 +90,6 @@ final class CameraModel: ObservableObject {
         service.onCaptureFinished = { [weak self] in
             DispatchQueue.main.async { self?.isBusy = false }
         }
-        service.onShoot = { developer.shoot() }
         let photoQueue = self.photoQueue
         service.onPhoto = { [weak self] result, info in
             photoQueue.async {
@@ -101,15 +97,11 @@ final class CameraModel: ObservableObject {
                     ShotPhoto(pixels: photo.pixelBuffer, isRAW: photo.isRawPhoto, metadata: photo.metadata, makeFile: { photo.fileDataRepresentation() })
                 }
                 let outcome = photo.map { Self.develop($0, info: info, developer: developer) } ?? .failure(.capture)
-                if info.depth != nil { developer.finish() }
                 DispatchQueue.main.async { self?.finish(outcome) }
                 if let photo { DispatchQueue.global(qos: .utility).async { developer.checkPixels(of: photo, info: info) } }
             }
         }
-        developer.whenSettled { [weak self] in
-            self?.isPreparing = false
-            DispatchQueue.global(qos: .utility).async { developer.warmUp() }
-        }
+        DispatchQueue.global(qos: .utility).async { developer.warmUp() }
         refreshThumbnail()
     }
 
@@ -168,10 +160,7 @@ final class CameraModel: ObservableObject {
 
     private func show(_ focal: FocalLength) {
         shot.focal = focal
-        previewFraming.change { [isSelfie = shot.isSelfie] in
-            $0.focal = focal
-            $0.isSelfie = isSelfie
-        }
+        previewFocal.withLock { $0 = focal }
     }
 
     /// 뒷면 카메라와 셀카를 오간다. 셀카는 팔 길이에서 찍으므로 넓은 28mm로 시작하고, 돌아오면 쓰던 화각으로 되돌린다.
@@ -180,7 +169,6 @@ final class CameraModel: ObservableObject {
         status = .starting
         shot.isSelfie.toggle()
         isLocked = false // 다른 카메라에는 고정한 값을 옮길 수 없다
-        if shot.isSelfie { developer.prepareSelfie() }
         show(shot.isSelfie ? .mm28 : FocalLength(rawValue: UserDefaults.standard.integer(forKey: Self.focalKey)) ?? .mm40)
         startCamera()
     }
@@ -288,9 +276,7 @@ final class CameraModel: ObservableObject {
         // 센서는 가로이므로 가로로 먼저 바로 세우고, 세로로 들었으면 현상할 때 마저 돌린다.
         captureAngle = angle == 180 ? 180 : 0
         uprightTurns = (Int((angle - captureAngle) / 90) % 4 + 4) % 4
-        let turns = (Int(angle / 90) % 4 + 4) % 4
-        previewFraming.change { $0.turns = turns }
-        service.turn(turns)
+        service.turn((Int(angle / 90) % 4 + 4) % 4)
     }
 
     private func finish(_ outcome: Result<(photo: SavedPhoto, thumbnail: UIImage?), DevelopError>) {

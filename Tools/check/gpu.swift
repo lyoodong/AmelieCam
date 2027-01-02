@@ -53,58 +53,7 @@ for (width, height) in sizes {
         }
     }
 
-    // 1. 배경 흐림. 가까운 타원 앞뒤로 먼 바닥과 더 가까운 벽이 있다.
-    for hasSubject in [false, true] {
-        let mapWidth = 259, mapHeight = 196
-        func isNear(_ x: Int, _ y: Int, of w: Int, _ h: Int) -> Bool {
-            let across = (Float(x) / Float(w) - 0.5) / 0.2, down = (Float(y) / Float(h) - 0.6) / 0.35
-            return across * across + down * down < 1
-        }
-        var depth = [Float](), subject = [UInt8]()
-        for y in 0..<height { for x in 0..<width { subject.append(isNear(x, y, of: width, height) ? 255 : 0) } }
-        for y in 0..<mapHeight {
-            for x in 0..<mapWidth {
-                let floor = 0.6 + 2 * Float(y) / Float(mapHeight) + (x > mapWidth * 4 / 5 ? 7.5 : 0)
-                depth.append((isNear(x, y, of: mapWidth, mapHeight) ? 8 : floor) + 0.02 * random())
-            }
-        }
-        func blur(usesGPU: Bool) -> Data? {
-            source.withUnsafeBufferPointer { source in
-                depth.withUnsafeBufferPointer { depth in
-                    subject.withUnsafeBufferPointer { subject in
-                        inPages(width * height * 8) { result in
-                            guard let job = lb_create(source.baseAddress, Int32(width), Int32(height), depth.baseAddress, Int32(mapWidth), Int32(mapHeight),
-                                                      0.93, result.assumingMemoryBound(to: UInt16.self)) else { return false }
-                            defer { lb_destroy(job) }
-                            guard lb_aim(job, [lb_point(x: 0.5, y: 0.6)], 1, 3, hasSubject ? subject.baseAddress : nil, Int32(width), Int32(height)) != 0 else { return false }
-                            return run(lb_pass_count(), usesGPU: usesGPU, rows: { lb_pass_rows(job, $0) }, steps: { lb_gpu(job, $0, $1) }, c: { lb_run(job, $0, 0, $1) })
-                        }
-                    }
-                }
-            }
-        }
-        onGPU = 0
-        let expected = blur(usesGPU: false), found = blur(usesGPU: true)
-        report(expected != nil && expected == found && onGPU == 3, "배경 흐림 \(width)x\(height)\(hasSubject ? ", 물체" : ""): C와 같음")
-    }
-
-    // 2. 거리와 물체를 찾는 데 쓰는 그림
-    var gain: Float = 1.99
-    func proxy(usesGPU: Bool) -> Data? {
-        source.withUnsafeBufferPointer { source in
-            inPages(width * height * 4) { result in
-                let output = result.assumingMemoryBound(to: UInt8.self)
-                var step = gpu_step()
-                if usesGPU { return gr_proxy_gpu(source.baseAddress, Int32(width), Int32(height), &gain, output, &step) != 0 && gpu.run([step]) }
-                gr_proxy(source.baseAddress, Int32(width), gain, output, 0, Int32(height))
-                return true
-            }
-        }
-    }
-    let plain = proxy(usesGPU: false)
-    report(plain != nil && plain == proxy(usesGPU: true), "거리와 물체를 찾는 그림 \(width)x\(height): C와 같음")
-
-    // 3. 사진의 색, HDF, 입자, 룩
+    // 1. 사진의 색, HDF, 입자, 룩
     for (index, look) in looks.enumerated() {
         for hdf in [Float(0), 1] {
             let settings = gr_settings(gain: index == 0 ? 0.7 : 1.99, shoulder: index == 1 ? 0 : 0.3, hdf: hdf, sharpen: -1, grain: index == 0 ? 0 : 0.9, look: look.1)
@@ -124,7 +73,7 @@ for (width, height) in sizes {
     }
 }
 
-// 4. 촬영 화면. 아무 색이나 넣어 본다.
+// 2. 촬영 화면. 아무 색이나 넣어 본다.
 let width = 1440, height = 1080
 let pixels = (0..<width * height * 4).map { _ in UInt8(random() * 255.99) }
 for (name, look) in looks {

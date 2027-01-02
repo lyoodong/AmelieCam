@@ -93,37 +93,17 @@ enum GREngine {
         return succeeded ? result : nil
     }
 
-    /// 거리와 물체를 찾는 데 쓰는 그림. HDF 없이 색만 입힌다.
-    static func proxy(of source: LinearPixels, gain: Float) -> Pixels {
-        var result = Pixels(width: source.width, height: source.height)
-        source.data.withUnsafeBytes { input in
-            result.data.withUnsafeMutableBytes { output in
-                let from = input.bindMemory(to: UInt16.self).baseAddress, to = output.bindMemory(to: UInt8.self).baseAddress
-                var gain = gain, step = gpu_step()
-                if gr_proxy_gpu(from, Int32(source.width), Int32(source.height), &gain, to, &step) > 0, GPUEngine.shared?.run([step]) == true { return }
-                parallel(rows: source.height, band: 64) { gr_proxy(from, Int32(source.width), gain, to, $0, $1) }
-            }
-        }
-        return result
-    }
-
     /// C 엔진의 패스를 차례로 실행한다. GPU로 할 수 있는 패스는 이어지는 것끼리 한꺼번에 맡기고, GPU를 쓸 수 없으면 C로 계산한다.
-    /// GPU로 계산한 패스가 있으면 true.
-    @discardableResult
-    static func run(_ passes: Range<Int32>, band: Int, rows: (Int32) -> Int32, steps: (Int32, UnsafeMutablePointer<gpu_step>) -> Int32,
-                    c: (Int32, Int32, Int32) -> Void) -> Bool {
-        var waiting: [(pass: Int32, steps: [gpu_step])] = [], usesGPU = false
+    private static func run(_ passes: Range<Int32>, band: Int, rows: (Int32) -> Int32, steps: (Int32, UnsafeMutablePointer<gpu_step>) -> Int32,
+                            c: (Int32, Int32, Int32) -> Void) {
+        var waiting: [(pass: Int32, steps: [gpu_step])] = []
         func runInC(_ pass: Int32) {
             let count = Int(rows(pass))
             parallel(rows: count, band: count < 128 ? 1 : band) { c(pass, $0, $1) }
         }
         func flush() {
             guard !waiting.isEmpty else { return }
-            if GPUEngine.shared?.run(waiting.flatMap(\.steps)) == true {
-                usesGPU = true
-            } else {
-                waiting.forEach { runInC($0.pass) }
-            }
+            if GPUEngine.shared?.run(waiting.flatMap(\.steps)) != true { waiting.forEach { runInC($0.pass) } }
             waiting = []
         }
         for pass in passes {
@@ -136,7 +116,6 @@ enum GREngine {
             }
         }
         flush()
-        return usesGPU
     }
 
     /// 행을 `band`개씩 묶어 여러 코어에서 나눠 돌린다.

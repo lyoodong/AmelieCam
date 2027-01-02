@@ -6,7 +6,7 @@ struct LinearPhoto {
     /// GR의 RAW에 적힌 기준 노출(EV). 밝기 곡선은 이만큼 어둡게 찍힌 센서 값에서 쟀다.
     private static let referenceExposure: Float = -0.506
 
-    /// 화면에서 본 밝기를 모를 때 RAW에 더 곱하는 값. 아이폰은 같은 장면을 GR보다 밝게 찍어서 기준 노출만 맞추면 하늘이 날아간다.
+    /// RAW에 더 곱하는 값. 아이폰은 같은 장면을 GR보다 밝게 찍어서 기준 노출만 맞추면 하늘이 날아간다.
     private static let rawBrightness: Float = 0.6
 
     /// 촬영 화면이 남기는 채도. gr_engine.c의 VIEW_COLOR와 같은 값이다.
@@ -15,10 +15,8 @@ struct LinearPhoto {
     let image: CIImage
     /// RAW에 적힌 기준 노출(EV).
     let baseline: Float
-    /// 빛의 양에 곱해 GR과 기준 노출을 맞추는 값. 거리를 추정하는 그림은 이 밝기로 만든다.
+    /// 저장하는 사진의 빛의 양에 곱하는 값.
     let gain: Float
-    /// 화면에서 본 밝기를 모를 때 저장하는 사진에 곱하는 값.
-    let usual: Float
 
     /// DNG 파일을 푼다.
     init?(raw data: Data) { self.init(CIRAWFilter(imageData: data, identifierHint: "com.adobe.raw-image")) }
@@ -75,8 +73,7 @@ struct LinearPhoto {
         guard let output = raw.outputImage else { return nil }
         image = output
         // 카메라마다 센서를 어둡게 찍는 정도가 달라, 기준 노출의 차이만큼 밝혀 GR과 맞춘다.
-        gain = min(max(exp2(baseline - Self.referenceExposure), 0.7), 4)
-        usual = gain * Self.rawBrightness
+        gain = min(max(exp2(baseline - Self.referenceExposure), 0.7), 4) * Self.rawBrightness
     }
 
     /// 아이폰이 처리한 보통 사진. 촬영 화면의 영상과 같은 처리를 거쳤으므로, 밝기와 채도를 촬영 화면과 똑같이 맞춰 GR의 곡선에 넣는다.
@@ -91,6 +88,5 @@ struct LinearPhoto {
         image = output.applyingFilter("CIColorMatrix", parameters: ["inputRVector": row(0), "inputGVector": row(1), "inputBVector": row(2)])
         baseline = 0
         gain = 1
-        usual = 1
     }
 }

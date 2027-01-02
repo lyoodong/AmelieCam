@@ -5,9 +5,6 @@ import os
 enum DevelopStep: String, CaseIterable {
     case capture = "촬영"
     case raw = "RAW 현상"
-    case depth = "거리 추정"
-    case subject = "물체 찾기"
-    case blur = "배경 흐림"
     case look = "색과 HDF"
     case encode = "사진 파일 만들기"
     case save = "저장"
@@ -25,7 +22,7 @@ enum DevelopStep: String, CaseIterable {
 
     static var current: DevelopStep { record.withLock { $0.step } }
 
-    /// 지금까지 단계마다 걸린 시간과 바로 앞 사진을 마무리한 시간. 예: "raw 0.41 depth 0.80 before encode 0.20 save 0.30"
+    /// 지금까지 단계마다 걸린 시간과 바로 앞 사진을 마무리한 시간. 예: "raw 0.16 look 0.15 before encode 0.05 save 0.09"
     static var timings: String {
         record.withLock { list($0.seconds) + ($0.before.isEmpty ? "" : " before " + $0.before) }
     }

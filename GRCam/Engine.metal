@@ -1,5 +1,5 @@
 // C 엔진의 계산을 GPU로 한다. 계산의 순서와 식을 C와 똑같이 맞춰 결과도 같다.
-// 고칠 때는 C도 함께 고친다: blur_*는 lens_blur.c, develop_*와 view_tone은 gr_engine.c의 같은 일을 하는 함수다.
+// 고칠 때는 gr_engine.c에서 같은 일을 하는 함수도 함께 고친다.
 #include "engine_shapes.h"
 
 // 계산 순서를 바꾸거나 곱셈과 덧셈을 합치지 않는다.
@@ -17,12 +17,6 @@ static inline float smooth(float lo, float hi, float v) {
 
 // 16비트 실수는 half.h와 같은 방법으로 바꾼다.
 static inline float decode(ushort v) { return float(as_type<half>(v)); }
-static inline ushort encode(float v) {
-    if (!(v > 0)) return 0;
-    if (v >= 65504) return 0x7BFF;
-    if (v < 1.0f / 16384) return ushort(v * 16777216 + 0.5f);
-    return ushort((as_type<uint>(v) - (112u << 23) + 0x1000u) >> 13);
-}
 
 struct position {
     int32_t i0, i1;
@@ -36,121 +30,6 @@ static inline position locate(int32_t v, float scale, int32_t size) {
     r.i1 = r.i0 + 1 < size ? r.i0 + 1 : r.i0;
     r.f = p - float(r.i0);
     return r;
-}
-
-// ---- 배경 흐림 ----
-
-static constant float GLINT = 0.75f, SOFT_KNEE = 0.8f, BLUR_SEEN = 0.3f, BLUR_FULL = 1.4f; // lens_blur.c와 같은 값
-
-static inline float brightness(float3 p) { return metal::precise::sqrt(clamp01(0.30f * p.r + 0.59f * p.g + 0.11f * p.b)); }
-
-static inline float3 load(ushort4 p) { return float3(maxf(decode(p.r), 0), maxf(decode(p.g), 0), maxf(decode(p.b), 0)); }
-
-static inline float light(float v) {
-    const float s = clamp01(v);
-    return s / (1 + (1 - GLINT) * GLINT - GLINT * s);
-}
-
-static inline float sample(const device float *map, int32_t width, int32_t stride, position x, position y) {
-    const device float *r0 = map + y.i0 * width * stride, *r1 = map + y.i1 * width * stride;
-    const float a = r0[x.i0 * stride] + (r0[x.i1 * stride] - r0[x.i0 * stride]) * x.f;
-    const float b = r1[x.i0 * stride] + (r1[x.i1 * stride] - r1[x.i0 * stride]) * x.f;
-    return a + (b - a) * y.f;
-}
-
-static inline float subject_at(const device uchar *subject, int32_t width, position x, position y) {
-    const device uchar *r0 = subject + y.i0 * width, *r1 = subject + y.i1 * width;
-    const float a = float(r0[x.i0]) + (float(r0[x.i1]) - float(r0[x.i0])) * x.f;
-    const float b = float(r1[x.i0]) + (float(r1[x.i1]) - float(r1[x.i0])) * x.f;
-    return (a + (b - a) * y.f) * (1.0f / 255);
-}
-
-static inline float circle_at(constant blur_shape &s, float depth) {
-    float c = maxf(depth - s.near_edge, s.far_edge - depth) * s.strength;
-    if (c <= 0) return 0;
-    c = c * c / (c + SOFT_KNEE);
-    const float t = c / s.radius;
-    return c / metal::precise::sqrt(1 + t * t);
-}
-
-// 사진과 거리를 축소한다.
-kernel void blur_shrink(constant blur_shape &s [[buffer(0)]], const device ushort4 *src [[buffer(1)]], const device float *map [[buffer(2)]],
-                        device packed_float3 *color [[buffer(3)]], device float *guide [[buffer(4)]], device float *depth [[buffer(5)]],
-                        uint2 at [[thread_position_in_grid]]) {
-    const int32_t gx = at.x, gy = at.y, i = gy * s.gw + gx;
-    const int32_t x1 = clampi((gx + 1) * s.factor, 0, s.width), y1 = clampi((gy + 1) * s.factor, 0, s.height);
-    float3 sum = 0;
-    float bright = 0;
-    int32_t count = 0;
-    for (int32_t y = gy * s.factor; y < y1; y++)
-        for (int32_t x = gx * s.factor; x < x1; x++, count++) {
-            const float3 rgb = load(src[y * s.width + x]);
-            sum += float3(light(rgb.r), light(rgb.g), light(rgb.b));
-            bright += brightness(rgb);
-        }
-    color[i] = packed_float3(sum / float(count));
-    guide[i] = bright / float(count);
-    const float scale_x = float(s.map_width) / float(s.width) * float(s.factor), scale_y = float(s.map_height) / float(s.height) * float(s.factor);
-    const float d = sample(map, s.map_width, 1, locate(gx, scale_x, s.map_width), locate(gy, scale_y, s.map_height));
-    depth[i] = maxf(d, 0) / s.highest;
-}
-
-// 둘레의 점들이 저마다의 흐림 원만큼 번져 온 빛을 모은다.
-kernel void blur_gather(constant gather_shape &shape [[buffer(0)]], const device float *planes [[buffer(1)]],
-                        const device float *reaches [[buffer(2)]], const device offset *offsets [[buffer(3)]],
-                        device float4 *blurred [[buffer(4)]], uint2 at [[thread_position_in_grid]]) {
-    const float lift = 1 + (1 - GLINT) * GLINT;
-    const int32_t x = at.x, y = at.y, size = shape.plane_size;
-    const device float *color = planes + (y + shape.margin) * shape.span + shape.margin + x;
-    const device float *depths = color + size * 6, *circles = color + size * 7;
-    const float depth = depths[0], own = circles[0], reach = reaches[y / TILE * shape.tiles + x / TILE] + 0.5f;
-    float3 sum = 0;
-    float total = 0, front = 0;
-    for (int32_t k = 0; k < shape.offset_count; k++) {
-        const offset o = offsets[k];
-        if (!(o.length < reach)) break;
-        const int32_t step = o.y * shape.span + o.x;
-        const float other = depths[step], wide = circles[step];
-        // 뒤에 있는 것은 앞의 선명한 것 위로 번지지 않는다.
-        const float behind = clamp01((depth - other) * 25 - 0.25f);
-        const float circle = wide > own ? wide + (own - wide) * behind : wide;
-        const float cover = clamp01(circle - o.length + 0.5f);
-        if (cover <= 0) continue;
-        const float least = maxf(circle, 0.56f), weight = cover * o.area / (least * least);
-        const device float *from = color + step + (o.area > 1 ? size * 3 : 0);
-        sum += float3(from[0], from[size], from[size * 2]) * weight;
-        total += weight;
-        front += weight * clamp01((other - depth) * 25 - 0.25f);
-    }
-    const float3 mean = sum / total;
-    blurred[y * shape.width + x] = float4(mean * lift / (1 + GLINT * mean), front / total);
-}
-
-// 원본 크기에서 거리의 경계를 다시 만들어, 선명한 원본 위에 흐린 것을 덮는다.
-kernel void blur_blend(constant blur_shape &s [[buffer(0)]], const device ushort4 *src [[buffer(1)]], device ushort4 *dst [[buffer(2)]],
-                       const device float *slope [[buffer(3)]], const device float *base [[buffer(4)]], const device float *circles [[buffer(5)]],
-                       const device float *blurred [[buffer(6)]], const device uchar *subject [[buffer(7)]], uint2 at [[thread_position_in_grid]]) {
-    const int32_t x = at.x, y = at.y;
-    const float scale = 1 / float(s.factor);
-    const position px = locate(x, scale, s.gw), py = locate(y, scale, s.gh);
-    const ushort4 in = src[y * s.width + x];
-    const float3 rgb = load(in);
-    const float depth = sample(slope, s.gw, 1, px, py) * brightness(rgb) + sample(base, s.gw, 1, px, py);
-    const float front = sample(blurred + 3, s.gw, 4, px, py);
-    // 둘레의 축소 픽셀이 모두 흐리면 그 사이도 흐리다. 가까운 것과 먼 것 사이의 중간값에 속지 않는다.
-    const int32_t r0 = py.i0 * s.gw, r1 = py.i1 * s.gw;
-    const float around = minf(minf(circles[r0 + px.i0], circles[r0 + px.i1]), minf(circles[r1 + px.i0], circles[r1 + px.i1]));
-    float amount = smooth(BLUR_SEEN, BLUR_FULL, maxf(circle_at(s, depth), around));
-    // 물체의 윤곽에서는 둘레의 가장 선명한 쪽을 따라, 축소한 거리보다 또렷하게 가른다.
-    if (amount > 0 && s.subject_width)
-        amount += (smooth(BLUR_SEEN, BLUR_FULL, around) - amount) *
-            subject_at(subject, s.subject_width, locate(x, float(s.subject_width) / float(s.width), s.subject_width),
-                       locate(y, float(s.subject_height) / float(s.height), s.subject_height));
-    amount = maxf(amount, front);
-    ushort4 out = in;
-    if (amount > 0)
-        for (int c = 0; c < 3; c++) out[c] = encode(rgb[c] + (sample(blurred + c, s.gw, 4, px, py) - rgb[c]) * amount);
-    dst[y * s.width + x] = out;
 }
 
 // ---- 사진의 색과 HDF ----
@@ -176,14 +55,6 @@ static inline float expose(float v, float gain, float shoulder) {
     if (shoulder <= 0 && gain >= 1) return raised;
     const float scaled = raised / (1 + shoulder * raised);
     return scaled + (maxf(v, scaled) - scaled) * smooth(0.6f, 1, v);
-}
-
-// 거리와 물체를 찾는 데 쓰는 그림(gr_proxy)
-kernel void develop_proxy(constant float &gain [[buffer(0)]], const device ushort4 *src [[buffer(1)]], device uchar4 *dst [[buffer(2)]],
-                          constant float *curve [[buffer(3)]], uint at [[thread_position_in_grid]]) {
-    uchar4 out = uchar4(0, 0, 0, 255);
-    for (int c = 0; c < 3; c++) out[c] = uchar(tone(expose(maxf(decode(src[at][c]), 0), gain, 0), curve) * 255 + 0.5f);
-    dst[at] = out;
 }
 
 kernel void develop_shrink(constant develop_shape &s [[buffer(0)]], const device ushort4 *src [[buffer(1)]], device packed_float3 *out [[buffer(2)]],
