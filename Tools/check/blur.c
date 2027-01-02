@@ -28,11 +28,8 @@ int main(int count, char **args) {
     for (int i = 0; i < points; i++) focus[i] = (lb_point){(float)atof(args[8 + i * 2]), (float)atof(args[9 + i * 2])};
     uint8_t *subject = getenv("SUBJECT") ? read_file(getenv("SUBJECT"), size / 8) : NULL;
     clock_t start = clock();
-    lb_job *job = lb_create(source, width, height, depth, depth_width, depth_height, focus, points,
-                            getenv("DIOPTERS") ? (float)atof(getenv("DIOPTERS")) : 1,
-                            getenv("STRENGTH") ? (float)atof(getenv("STRENGTH")) : 1,
-                            subject, width, height, result);
-    if (!job) return 4;
+    lb_job *job = lb_create(source, width, height, depth, depth_width, depth_height, getenv("STRENGTH") ? (float)atof(getenv("STRENGTH")) : 1, result);
+    if (!job || !lb_aim(job, focus, points, getenv("DIOPTERS") ? (float)atof(getenv("DIOPTERS")) : 1, subject, width, height)) return 4;
     fprintf(stderr, "준비 %.0fms", (double)(clock() - start) * 1000 / CLOCKS_PER_SEC);
     for (int pass = 0; pass < lb_pass_count(); pass++) {
         start = clock();

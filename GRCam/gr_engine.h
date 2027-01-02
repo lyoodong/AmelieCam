@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "engine_gpu.h"
+
 typedef struct gr_job gr_job;
 
 // 리코의 색 위에 입히는 룩. LUT와 인화지 효과를 따로 켤 수 있다.
@@ -33,6 +35,9 @@ void gr_destroy(gr_job *job);
 int32_t gr_pass_count(void);
 int32_t gr_pass_rows(const gr_job *job, int32_t pass);
 void gr_run(const gr_job *job, int32_t pass, int32_t first, int32_t last);
+// 이 패스를 GPU로 대신 계산하는 방법을 steps(GPU_STEP_LIMIT개까지)에 적고 그 수를 돌려준다. 0이면 C로 계산한다.
+// src와 dst를 페이지 단위로 잡아야 GPU가 dst에 쓸 수 있다.
+int32_t gr_gpu(gr_job *job, int32_t pass, gpu_step *steps);
 
 // 빛의 양의 중간값과 상위 1% 값. 노출을 참고하려고 EXIF에 남긴다.
 typedef struct { float middle, high; } gr_levels;
@@ -40,6 +45,8 @@ typedef struct { float gain, shoulder; } gr_exposure;
 
 // HDF와 선명도 보정 없이 색만 입힌다. 거리와 물체를 찾는 데 쓰는 그림을 만든다.
 void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int32_t first, int32_t last);
+// gr_proxy를 GPU로 계산하는 방법. gain은 계산이 끝날 때까지 살아 있어야 한다. 0을 돌려주면 C로 계산한다.
+int32_t gr_proxy_gpu(const uint16_t *src, int32_t width, int32_t height, const float *gain, uint8_t *dst, gpu_step *step);
 
 // 촬영 화면용. 아이폰이 이미 처리한 영상(RGBA8 sRGB)을 GR의 색에 가깝게 바꾼다. gain은 빛의 양에 곱하는 값, shoulder는 밝은 곳을 누르는 정도, fade는 그림자를 드는 정도(0이면 안 듦)다.
 // 룩이 있으면 그 위에 입힌다. look은 만들 때만 읽는다.

@@ -1,8 +1,10 @@
 #include "gr_engine.h"
 
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine_gpu.h"
 #include "engine_shapes.h"
 #include "gr_curve.h"
 #include "half.h"
@@ -10,8 +12,8 @@
 // 곱셈-덧셈을 합쳐 계산하면 기기마다 끝자리가 달라진다.
 #pragma STDC FP_CONTRACT OFF
 
-// 0 줄이기, 1~2 조금 넓은 번짐, 3~4 넓은 번짐, 5 사진 전체로 번지는 빛, 6 현상
-enum { PASS_COUNT = 7, WORK_SIZE = 1024, VEIL_SCALE = 8, GRAIN_TILE = 1024 };
+// 0 줄이기, 1~2 조금 넓은 번짐, 3~4 넓은 번짐, 5~7 사진 전체로 번지는 빛, 8 현상
+enum { PASS_COUNT = 9, WORK_SIZE = 1024, VEIL_SCALE = 8, GPU_ROWS = 256 };
 
 // HDF: 렌즈로 들어온 빛의 일부가 얼마나 멀리 번지는지. 반지름(시그마)은 긴 변에 대한 비율이다.
 // GR IIIx HDF로 같은 장면을 켜고 끄고 찍은 두 쌍에서, 무늬의 굵기마다 대비가 줄어든 비율과 그늘이 밝아진 정도를 재어 맞췄다.
@@ -33,13 +35,27 @@ struct gr_job {
     int32_t width, height;
     gr_settings settings;
     int32_t factor, gw, gh, vw, vh; // 번짐을 계산하는 축소 배율과 크기, 가장 넓은 번짐의 크기
-    float *planes;  // 줄인 사진, 임시, 조금 넓은 번짐, 넓은 번짐. 각각 gw×gh의 RGB
-    float *veil;    // 가장 넓은 번짐과 임시. vw×vh의 RGB
+    float *planes[4]; // 줄인 사진, 임시, 조금 넓은 번짐, 넓은 번짐. 각각 gw×gh의 RGB
+    float *veil[2]; // 가장 넓은 번짐과 임시. vw×vh의 RGB
     float *kernels[5]; // 번짐 네 가지와 선명도 보정
     int32_t radii[5];
     float *decoded; // 16비트 실수 → float
-    float *grain;   // 이어 붙일 수 있는 입자 무늬. GRAIN_TILE×GRAIN_TILE, 표준편차 1
+    struct grain *grain; // 입자 무늬
+    // GPU로 계산할 때만 쓴다.
+    uint32_t *noise; // 반올림을 흩뜨리는 난수. 줄마다 NOISE_STEP칸에 하나씩 적어 둔다
+    float *strip;    // 현상하는 줄의 RGB와 밝기
+    develop_shape shapes[GPU_STEP_LIMIT];
+    spread_shape spreads[PASS_COUNT];
 };
+
+// 이어 붙일 수 있는 입자 무늬. 표준편차가 1이다.
+struct grain {
+    double sigma;
+    float tile[GRAIN_TILE * GRAIN_TILE];
+};
+
+// 마지막에 쓴 입자 무늬. 만드는 데 7ms쯤 걸려서 다음 사진에 다시 쓴다.
+static _Atomic(struct grain *) spare_grain;
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 static inline float maxf(float a, float b) { return a > b ? a : b; }
@@ -74,16 +90,22 @@ static float *make_kernel(double sigma, int32_t *radius) {
 }
 
 // 난수를 둥글게 흐려 격자 자국이 없는 입자 무늬를 만든다. 가장자리가 반대쪽과 이어진다.
-static float *make_grain(double sigma) {
+static struct grain *make_grain(double sigma) {
+    struct grain *spare = atomic_exchange(&spare_grain, NULL);
+    if (spare && spare->sigma == sigma) return spare;
+    free(spare);
     const int32_t n = GRAIN_TILE, mask = n - 1;
     int32_t r;
-    float *k = make_kernel(sigma, &r), *tile = malloc((size_t)n * n * sizeof(float)), *temp = malloc((size_t)n * n * sizeof(float));
-    if (!k || !tile || !temp) {
+    struct grain *grain = gpu_pages(sizeof *grain);
+    float *k = make_kernel(sigma, &r), *temp = malloc((size_t)n * n * sizeof(float));
+    if (!k || !grain || !temp) {
         free(k);
-        free(tile);
+        free(grain);
         free(temp);
         return NULL;
     }
+    float *tile = grain->tile;
+    grain->sigma = sigma;
     uint32_t state = 0x9E3779B9u;
     for (int32_t i = 0; i < n * n; i++) { // 고른 난수 넷을 더하면 정규분포에 가깝다
         state ^= state << 13;
@@ -111,7 +133,7 @@ static float *make_grain(double sigma) {
     for (int32_t i = 0; i < n * n; i++) tile[i] *= scale;
     free(k);
     free(temp);
-    return tile;
+    return grain;
 }
 
 static float *scratch(size_t count) {
@@ -146,20 +168,18 @@ void gr_proxy(const uint16_t *src, int32_t width, float gain, uint8_t *dst, int3
     }
 }
 
+int32_t gr_proxy_gpu(const uint16_t *src, int32_t width, int32_t height, const float *gain, uint8_t *dst, gpu_step *step) {
+    const size_t pixels = (size_t)width * (size_t)height;
+    if (!gpu_can_write(dst)) return 0;
+    *step = (gpu_step){"develop_proxy", (int32_t)pixels, 1, 4, {{gain, sizeof *gain}, {src, pixels * 8}, {dst, pixels * 4}, {CURVE, sizeof CURVE}}};
+    return 1;
+}
+
 // ---- 룩 ----
 
 // 인화지: 종이의 흰색은 원본보다 어둡고 검정은 조금 떠 있으며, 진한 색일수록 염료처럼 차분해진다.
 // AmelieCam이 시네틴트 앱의 결과물을 참고해 정했던 값이다(엔진 v8). 나중에 더한 누런 바랜 색은 넣지 않는다.
 static const float PRINT_LIGHT = 0.64f, PRINT_BLACK = 0.011f, PRINT_MUTE = 0.14f;
-
-enum { LOOK_STEPS = 1024 };
-
-struct gr_look {
-    int32_t uses_lut, uses_print;
-    color4 lut[LUT_NODES];        // R이 가장 빠르게 변한다
-    float light[LOOK_STEPS + 1];  // 화면의 값 → 빛의 양
-    float shown[LOOK_STEPS + 1];  // 빛의 양의 제곱근 → 화면의 값
-};
 
 static double srgb_decode(double v) {
     if (v <= 0.04045) return v / 12.92;
@@ -239,6 +259,9 @@ void gr_look_apply(const gr_look *look, float *rgb) {
 
 // ---- 작업 ----
 
+static inline size_t plane_bytes(const gr_job *j) { return (size_t)j->gw * (size_t)j->gh * 3 * sizeof(float); }
+static inline size_t veil_bytes(const gr_job *j) { return (size_t)j->vw * (size_t)j->vh * 3 * sizeof(float); }
+
 gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_settings settings, uint8_t *dst) {
     if (!src || !dst || width < 1 || height < 1 || width > 16384 || height > 16384 ||
         !(settings.gain > 0 && settings.gain < 1000) || !(settings.shoulder >= 0 && settings.shoulder < 1000) || !(settings.hdf >= 0 && settings.hdf <= 2) ||
@@ -266,9 +289,8 @@ gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_setting
         ready = ready && j->kernels[i];
     }
     if (settings.hdf > 0) {
-        j->planes = malloc((size_t)j->gw * (size_t)j->gh * 4 * 3 * sizeof(float));
-        j->veil = malloc((size_t)j->vw * (size_t)j->vh * 2 * 3 * sizeof(float));
-        ready = ready && j->planes && j->veil;
+        for (int i = 0; i < 4; i++) ready = (j->planes[i] = gpu_pages(plane_bytes(j))) && ready;
+        for (int i = 0; i < 2; i++) ready = (j->veil[i] = gpu_pages(veil_bytes(j))) && ready;
     }
     if (settings.grain > 0) {
         const double sigma = (double)GRAIN_SIZE * longer;
@@ -288,10 +310,12 @@ gr_job *gr_create(const uint16_t *src, int32_t width, int32_t height, gr_setting
 
 void gr_destroy(gr_job *job) {
     if (!job) return;
-    free(job->planes);
-    free(job->veil);
+    for (int i = 0; i < 4; i++) free(job->planes[i]);
+    for (int i = 0; i < 2; i++) free(job->veil[i]);
     free(job->decoded);
-    free(job->grain);
+    free(atomic_exchange(&spare_grain, job->grain));
+    free(job->noise);
+    free(job->strip);
     for (int i = 0; i < 5; i++) free(job->kernels[i]);
     free(job);
 }
@@ -301,11 +325,7 @@ int32_t gr_pass_count(void) { return PASS_COUNT; }
 int32_t gr_pass_rows(const gr_job *job, int32_t pass) {
     if (pass == PASS_COUNT - 1) return job->height;
     if (job->settings.hdf <= 0) return 0;
-    return pass == 5 ? 1 : job->gh;
-}
-
-static float *plane(const gr_job *j, int32_t index) {
-    return j->planes + (size_t)index * (size_t)j->gw * (size_t)j->gh * 3;
+    return pass < 5 ? job->gh : job->vh;
 }
 
 // ---- HDF ----
@@ -314,7 +334,7 @@ static void shrink_rows(const gr_job *j, int32_t first, int32_t last) {
     const float *dec = j->decoded;
     const int32_t f = j->factor;
     for (int32_t gy = first; gy < last; gy++) {
-        float *out = plane(j, 0) + (size_t)gy * j->gw * 3;
+        float *out = j->planes[0] + (size_t)gy * j->gw * 3;
         const int32_t y1 = clampi((gy + 1) * f, 0, j->height);
         for (int32_t gx = 0; gx < j->gw; gx++, out += 3) {
             const int32_t x1 = clampi((gx + 1) * f, 0, j->width);
@@ -363,11 +383,10 @@ static void blur_v(const float *in, float *out, int32_t w, int32_t h, const floa
     }
 }
 
-// 아주 넓은 번짐은 한 번 더 줄여서 한꺼번에 계산한다.
-static void make_veil(const gr_job *j) {
-    const float *in = plane(j, 0);
-    float *temp = j->veil + (size_t)j->vw * j->vh * 3;
-    for (int32_t vy = 0; vy < j->vh; vy++) {
+// 아주 넓은 번짐은 한 번 더 줄여서 계산한다.
+static void shrink_veil(const gr_job *j, int32_t first, int32_t last) {
+    const float *in = j->planes[0];
+    for (int32_t vy = first; vy < last; vy++) {
         for (int32_t vx = 0; vx < j->vw; vx++) {
             const int32_t x1 = clampi((vx + 1) * VEIL_SCALE, 0, j->gw), y1 = clampi((vy + 1) * VEIL_SCALE, 0, j->gh);
             float sum[3] = {0, 0, 0};
@@ -375,11 +394,9 @@ static void make_veil(const gr_job *j) {
             for (int32_t y = vy * VEIL_SCALE; y < y1; y++)
                 for (int32_t x = vx * VEIL_SCALE; x < x1; x++, count++)
                     for (int c = 0; c < 3; c++) sum[c] += in[((size_t)y * j->gw + x) * 3 + c];
-            for (int c = 0; c < 3; c++) j->veil[((size_t)vy * j->vw + vx) * 3 + c] = sum[c] / (float)count;
+            for (int c = 0; c < 3; c++) j->veil[0][((size_t)vy * j->vw + vx) * 3 + c] = sum[c] / (float)count;
         }
     }
-    blur_h(j->veil, temp, j->vw, j->kernels[3], j->radii[3], 0, j->vh);
-    blur_v(temp, j->veil, j->vw, j->vh, j->kernels[3], j->radii[3], 0, j->vh);
 }
 
 typedef struct {
@@ -408,7 +425,7 @@ static void mix_rows(const float *in, int32_t w, position y, float *out) {
 static inline float luma(const float *p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; }
 
 static const float *grain_row(const gr_job *j, int32_t y) {
-    return j->grain ? j->grain + (size_t)(y & (GRAIN_TILE - 1)) * GRAIN_TILE : NULL;
+    return j->grain ? j->grain->tile + (size_t)(y & (GRAIN_TILE - 1)) * GRAIN_TILE : NULL;
 }
 
 static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
@@ -453,9 +470,9 @@ static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
                 for (int32_t x = 0; x < w * 3; x++) out[x] += weight * shifted[x];
             }
             const position gy = locate(y, 1 / (float)j->factor, j->gh), vy = locate(y, 1 / (float)(j->factor * VEIL_SCALE), j->vh);
-            mix_rows(plane(j, 2), j->gw, gy, mixed);
-            mix_rows(plane(j, 3), j->gw, gy, wide);
-            mix_rows(j->veil, j->vw, vy, veil);
+            mix_rows(j->planes[2], j->gw, gy, mixed);
+            mix_rows(j->planes[3], j->gw, gy, wide);
+            mix_rows(j->veil[0], j->vw, vy, veil);
             for (int32_t x = 0; x < w; x++) {
                 const position a = px[x], b = px[w + x];
                 for (int c = 0; c < 3; c++) {
@@ -519,19 +536,109 @@ static void develop_rows(const gr_job *j, int32_t first, int32_t last) {
     free(px);
 }
 
+// 가로나 세로로 번지게 하는 패스가 읽는 면, 쓰는 면, 번짐의 종류
+typedef struct {
+    const float *in;
+    float *out;
+    int32_t kernel, vertical;
+} spread;
+
+static spread spread_of(const gr_job *j, int32_t pass) {
+    switch (pass) {
+    case 1: return (spread){j->planes[0], j->planes[1], 1, 0};
+    case 2: return (spread){j->planes[1], j->planes[2], 1, 1};
+    case 3: return (spread){j->planes[0], j->planes[1], 2, 0};
+    case 4: return (spread){j->planes[1], j->planes[3], 2, 1};
+    case 6: return (spread){j->veil[0], j->veil[1], 3, 0};
+    default: return (spread){j->veil[1], j->veil[0], 3, 1};
+    }
+}
+
 void gr_run(const gr_job *job, int32_t pass, int32_t first, int32_t last) {
     if (first >= last) return;
-    const int32_t w = job->gw, h = job->gh;
-    switch (pass) {
-    case 0: shrink_rows(job, first, last); break;
-    case 1: blur_h(plane(job, 0), plane(job, 1), w, job->kernels[1], job->radii[1], first, last); break;
-    case 2: blur_v(plane(job, 1), plane(job, 2), w, h, job->kernels[1], job->radii[1], first, last); break;
-    case 3: blur_h(plane(job, 0), plane(job, 1), w, job->kernels[2], job->radii[2], first, last); break;
-    case 4: blur_v(plane(job, 1), plane(job, 3), w, h, job->kernels[2], job->radii[2], first, last); break;
-    case 5: make_veil(job); break;
-    case 6: develop_rows(job, first, last); break;
-    default: break;
+    if (pass == 0) return shrink_rows(job, first, last);
+    if (pass == 5) return shrink_veil(job, first, last);
+    if (pass == PASS_COUNT - 1) return develop_rows(job, first, last);
+    const spread s = spread_of(job, pass);
+    const int32_t w = pass < 5 ? job->gw : job->vw, h = pass < 5 ? job->gh : job->vh;
+    if (s.vertical) blur_v(s.in, s.out, w, h, job->kernels[s.kernel], job->radii[s.kernel], first, last);
+    else blur_h(s.in, s.out, w, job->kernels[s.kernel], job->radii[s.kernel], first, last);
+}
+
+// ---- GPU ----
+
+// develop_rows가 쓰는 난수를 NOISE_STEP칸마다 적어 둔다. 한 칸씩 밟지 않고, 한꺼번에 밟은 결과를 바이트마다 미리 구해 합친다.
+static uint32_t *make_noise(int32_t width, int32_t height) {
+    const int32_t steps = (width + NOISE_STEP - 1) / NOISE_STEP;
+    uint32_t *noise = gpu_pages((size_t)steps * (size_t)height * sizeof(uint32_t)), leap[4][256];
+    if (!noise) return NULL;
+    for (uint32_t byte = 0; byte < 4; byte++)
+        for (uint32_t value = 0; value < 256; value++) {
+            uint32_t state = value << (byte * 8);
+            for (int i = 0; i < NOISE_STEP; i++) {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+            }
+            leap[byte][value] = state;
+        }
+    for (int32_t y = 0; y < height; y++) {
+        uint32_t state = (uint32_t)y * 2654435761u ^ 0x9E3779B9u;
+        for (int32_t i = 0; i < steps; i++) {
+            noise[(size_t)y * steps + i] = state;
+            state = leap[0][state & 255] ^ leap[1][state >> 8 & 255] ^ leap[2][state >> 16 & 255] ^ leap[3][state >> 24];
+        }
     }
+    return noise;
+}
+
+int32_t gr_gpu(gr_job *j, int32_t pass, gpu_step *steps) {
+    if (!gr_pass_rows(j, pass)) return 0;
+    const size_t pixels = (size_t)j->width * (size_t)j->height;
+    const gpu_memory photo = {j->src, pixels * 8}, plane = {j->planes[0], plane_bytes(j)};
+    develop_shape shape = {j->width, j->height, j->factor, j->gw, j->gh, j->vw, j->vh, j->settings.hdf > 0 ? j->radii[0] : 0, j->radii[4], 0, 0,
+        j->grain != NULL, j->settings.look != NULL, j->settings.gain, j->settings.shoulder, j->settings.hdf,
+        1 - j->settings.hdf * (HDF_PART[0] + HDF_PART[1] + HDF_PART[2] + HDF_PART[3]), j->settings.sharpen, j->settings.grain,
+        {HDF_PART[0], HDF_PART[1], HDF_PART[2], HDF_PART[3]}};
+    if (pass == 0 || pass == 5) {
+        j->shapes[0] = shape;
+        *steps = pass ? (gpu_step){"develop_shrink_veil", j->vw, j->vh, 3, {{j->shapes, sizeof shape}, plane, {j->veil[0], veil_bytes(j)}}}
+                      : (gpu_step){"develop_shrink", j->gw, j->gh, 3, {{j->shapes, sizeof shape}, photo, plane}};
+        return 1;
+    }
+    if (pass < PASS_COUNT - 1) {
+        const spread s = spread_of(j, pass);
+        const int32_t w = pass < 5 ? j->gw : j->vw, h = pass < 5 ? j->gh : j->vh;
+        const size_t bytes = pass < 5 ? plane_bytes(j) : veil_bytes(j);
+        j->spreads[pass] = (spread_shape){w, h, j->radii[s.kernel], s.vertical};
+        *steps = (gpu_step){"develop_spread", w, h, 4, {{&j->spreads[pass], sizeof(spread_shape)}, {s.in, bytes}, {s.out, bytes},
+            {j->kernels[s.kernel], (size_t)(2 * j->radii[s.kernel] + 1) * sizeof(float)}}};
+        return 1;
+    }
+    // 중간 결과가 커지지 않게 GPU_ROWS줄씩 나눠 현상하고 마무리한다. C처럼 선명도 보정이 보는 위아래 줄까지 현상한다.
+    const int32_t sr = j->radii[4], count = (j->height + GPU_ROWS - 1) / GPU_ROWS;
+    if (count * 2 > GPU_STEP_LIMIT || !gpu_can_write(j->dst)) return 0;
+    const size_t strip = (size_t)(GPU_ROWS + 2 * sr) * (size_t)j->width * 4 * sizeof(float);
+    if (!j->strip) j->strip = gpu_pages(strip);
+    if (!j->noise) j->noise = make_noise(j->width, j->height);
+    if (!j->strip || !j->noise) return 0;
+    const gpu_memory none = {j->kernels[4], sizeof(float)}; // 쓰지 않는 자리
+    for (int32_t i = 0; i < count; i++) {
+        const int32_t first = i * GPU_ROWS, last = clampi(first + GPU_ROWS, 0, j->height);
+        shape.top = first - sr;
+        shape.first = first;
+        j->shapes[i] = shape;
+        const gpu_memory own = {&j->shapes[i], sizeof shape};
+        const int hdf = j->settings.hdf > 0;
+        steps[i * 2] = (gpu_step){"develop_tone", j->width, last - first + 2 * sr, 8, {own, photo, {j->strip, strip}, {CURVE, sizeof CURVE},
+            {j->kernels[0], (size_t)(2 * j->radii[0] + 1) * sizeof(float)}, hdf ? (gpu_memory){j->planes[2], plane_bytes(j)} : none,
+            hdf ? (gpu_memory){j->planes[3], plane_bytes(j)} : none, hdf ? (gpu_memory){j->veil[0], veil_bytes(j)} : none}};
+        steps[i * 2 + 1] = (gpu_step){"develop_finish", j->width, last - first, 7, {own, {j->strip, strip}, {j->dst, pixels * 4},
+            {j->kernels[4], (size_t)(2 * sr + 1) * sizeof(float)}, j->grain ? (gpu_memory){j->grain->tile, sizeof j->grain->tile} : none,
+            {j->noise, (size_t)((j->width + NOISE_STEP - 1) / NOISE_STEP) * (size_t)j->height * sizeof(uint32_t)},
+            j->settings.look ? (gpu_memory){j->settings.look, sizeof(gr_look)} : none}};
+    }
+    return count * 2;
 }
 
 // ---- 촬영 화면 ----

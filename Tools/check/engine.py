@@ -9,6 +9,7 @@
 5. 촬영 화면: 색을 입혀도 밝기 순서가 뒤집히지 않고 흰색은 흰색, 회색은 회색인지, 사진을 화면의 밝기에 맞추는지
 6. 룩: 필름 색과 인화지를 입혀도 밝기가 뒤집히거나 계단이 지지 않는지, 촬영 화면과 사진의 색이 같은지
 7. 배경 흐림: 초점이 맞은 곳은 원본 그대로이고 나머지는 흐려지는지
+8. 미리 구한 거리: 촬영 화면과 사진이 움직인 만큼을 찾아 맞추고, 피사체만 움직이면 알아채는지
 """
 import ctypes
 import math
@@ -47,6 +48,7 @@ with tempfile.TemporaryDirectory() as name:
     strict = ["gcc", "-g", "-O1", "-Wno-unknown-pragmas", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", app]
     subprocess.run([*strict, here / "render.c", app / "gr_engine.c", "-o", folder / "render", "-lm"], check=True)
     subprocess.run([*strict, here / "blur.c", app / "lens_blur.c", "-o", folder / "blur", "-lm"], check=True)
+    subprocess.run([*strict, here / "match.c", app / "frame_match.c", "-o", folder / "match"], check=True)
 
     def render(width, height, gain=1.0, hdf=0.0, sharpen=0.0, grain=0.0, shoulder=0.0, **extra):
         run = subprocess.run([folder / "render", source, str(width), str(height), output, str(gain), str(hdf), str(sharpen), str(grain), str(shoulder)],
@@ -295,4 +297,12 @@ with tempfile.TemporaryDirectory() as name:
         inside, outside = slice(width // 8, width * 23 // 32), slice(width * 13 // 16, width * 15 // 16)
         report(shown[inside] == original[inside] and swing(shown[outside]) < 0.3,
                f"물체 {width}x{height}: 물체 안은 원본 그대로, 밖의 줄무늬 대비 0.79 → {swing(shown[outside]):.2f}")
+
+    # 손이 떨리고 밝기가 달라도 자리를 찾아야 하고, 가운데의 물체만 움직이면 가장 다른 칸이 낮아야 한다.
+    for dx, dy, turn, light, moved in ((0, 0, 0, 1, 0), (0.02, -0.01, 0, 0.4, 0), (-0.03, 0.03, 0.02, 0.7, 0), (0.07, 0.05, 0, 1, 0), (0.01, 0, 0, 1, 0.1)):
+        out = subprocess.run([folder / "match", *map(str, (dx, dy, turn, light, moved))], stdout=subprocess.PIPE, check=True, text=True).stdout.split()
+        off, alike, worst, wrong = map(float, out[:4])
+        good = off < 0.004 and wrong < 0.008 and out[4] == "1" and (worst < 0.6 if moved else worst > 0.9 and alike > 0.95)
+        report(good, f"미리 구한 거리: {dx * 100:+.0f}%, {dy * 100:+.0f}%, 회전 {turn}, 밝기 {light}, 물체 {moved * 100:.0f}% 움직임 "
+                     f"→ 오차 {off * 100:.2f}%, 같은 정도 {alike:.2f}, 가장 다른 칸 {worst:.2f}")
 sys.exit(failed)

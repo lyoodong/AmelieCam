@@ -40,7 +40,7 @@ final class CameraModel: ObservableObject {
     let info = ShotInfo()
     private let service = CaptureService()
     private let developer: PhotoDeveloper
-    private let previewFocal: PreviewFocal
+    private let previewFraming: PreviewFraming
     private let photoQueue = DispatchQueue(label: "camera.photo", qos: .userInitiated)
     private var device: AVCaptureDevice?
     private var rotation: AVCaptureDevice.RotationCoordinator?
@@ -71,8 +71,8 @@ final class CameraModel: ObservableObject {
         developer.showLook(of: shot)
         // 아이폰은 앱 빌드나 iOS가 바뀌면 모델을 다시 준비한다. 그때만 스플래시를 띄운다.
         isPreparing = developer.needsSplash
-        let previewFocal = PreviewFocal(shot.focal)
-        self.previewFocal = previewFocal
+        let previewFraming = PreviewFraming(Framing(focal: shot.focal))
+        self.previewFraming = previewFraming
         let backdrop = self.backdrop
 
         // 비디오 큐에서 바로 처리한다. 밀린 프레임은 AVFoundation이 버린다.
@@ -81,7 +81,7 @@ final class CameraModel: ObservableObject {
             let now = ProcessInfo.processInfo.systemUptime
             let samplesBackdrop = now - lastSample >= Backdrop.interval
             if samplesBackdrop { lastSample = now }
-            guard let frame = developer.preview(image, equivalent: equivalent, focal: previewFocal.get(),
+            guard let frame = developer.preview(image, equivalent: equivalent, framing: previewFraming.get(),
                                                 samplesBackdrop: samplesBackdrop) else { return }
             DispatchQueue.main.async {
                 preview?.show(frame)
@@ -94,15 +94,23 @@ final class CameraModel: ObservableObject {
         service.onCaptureFinished = { [weak self] in
             DispatchQueue.main.async { self?.isBusy = false }
         }
+        service.onShoot = { developer.shoot() }
         let photoQueue = self.photoQueue
         service.onPhoto = { [weak self] result, info in
             photoQueue.async {
-                let outcome = Self.develop(result, info: info, developer: developer)
-                let thumbnail = (try? outcome.get()).flatMap { PhotoStore.image(for: $0, longEdge: Self.thumbnailEdge) }
-                DispatchQueue.main.async { self?.finish(outcome, thumbnail: thumbnail) }
+                let photo = (try? result.get()).map { photo in
+                    ShotPhoto(pixels: photo.pixelBuffer, isRAW: photo.isRawPhoto, metadata: photo.metadata, makeFile: { photo.fileDataRepresentation() })
+                }
+                let outcome = photo.map { Self.develop($0, info: info, developer: developer) } ?? .failure(.capture)
+                if info.depth != nil { developer.finish() }
+                DispatchQueue.main.async { self?.finish(outcome) }
+                if let photo { DispatchQueue.global(qos: .utility).async { developer.checkPixels(of: photo, info: info) } }
             }
         }
-        developer.whenSettled { [weak self] in self?.isPreparing = false }
+        developer.whenSettled { [weak self] in
+            self?.isPreparing = false
+            DispatchQueue.global(qos: .utility).async { developer.warmUp() }
+        }
         refreshThumbnail()
     }
 
@@ -161,7 +169,10 @@ final class CameraModel: ObservableObject {
 
     private func show(_ focal: FocalLength) {
         shot.focal = focal
-        previewFocal.set(focal)
+        previewFraming.change { [isSelfie = shot.isSelfie] in
+            $0.focal = focal
+            $0.isSelfie = isSelfie
+        }
     }
 
     /// 뒷면 카메라와 셀카를 오간다. 셀카는 팔 길이에서 찍으므로 넓은 28mm로 시작하고, 돌아오면 쓰던 화각으로 되돌린다.
@@ -170,6 +181,7 @@ final class CameraModel: ObservableObject {
         status = .starting
         shot.isSelfie.toggle()
         isLocked = false // 다른 카메라에는 고정한 값을 옮길 수 없다
+        if shot.isSelfie { developer.prepareSelfie() }
         show(shot.isSelfie ? .mm28 : FocalLength(rawValue: UserDefaults.standard.integer(forKey: Self.focalKey)) ?? .mm40)
         startCamera()
     }
@@ -285,16 +297,18 @@ final class CameraModel: ObservableObject {
         // 센서는 가로이므로 가로로 먼저 바로 세우고, 세로로 들었으면 현상할 때 마저 돌린다.
         captureAngle = angle == 180 ? 180 : 0
         uprightTurns = (Int((angle - captureAngle) / 90) % 4 + 4) % 4
-        service.turn((Int(angle / 90) % 4 + 4) % 4)
+        let turns = (Int(angle / 90) % 4 + 4) % 4
+        previewFraming.change { $0.turns = turns }
+        service.turn(turns)
     }
 
-    private func finish(_ outcome: Result<SavedPhoto, DevelopError>, thumbnail: UIImage?) {
+    private func finish(_ outcome: Result<(photo: SavedPhoto, thumbnail: UIImage?), DevelopError>) {
         developing -= 1
         finished += 1
         switch outcome {
-        case .success(let photo):
-            photos.insert(photo, at: 0)
-            self.thumbnail = thumbnail
+        case .success(let saved):
+            photos.insert(saved.photo, at: 0)
+            thumbnail = saved.thumbnail
         case .failure(let error):
             message = error.rawValue
         }
@@ -319,38 +333,39 @@ final class CameraModel: ObservableObject {
         case album = "사진 앱에는 저장했지만 앱 안의 목록에는 넣지 못했습니다."
     }
 
-    /// photoQueue에서 실행: 룩 적용 → 인코딩 → 사진 앱 저장과 앱 안 목록에 추가(함께).
-    private nonisolated static func develop(_ result: Result<AVCapturePhoto, Error>, info: CaptureInfo,
-                                            developer: PhotoDeveloper) -> Result<SavedPhoto, DevelopError> {
+    /// photoQueue에서 실행: 현상한 뒤, 파일 만들기와 앱 안 목록에 추가, 사진 앱 저장을 겹쳐서 한다.
+    private nonisolated static func develop(_ photo: ShotPhoto, info: CaptureInfo,
+                                            developer: PhotoDeveloper) -> Result<(photo: SavedPhoto, thumbnail: UIImage?), DevelopError> {
         defer { DevelopStep.enter(.rest) }
-        guard case .success(let photo) = result else { return .failure(.capture) }
-        guard let data = photo.fileDataRepresentation(),
-              let output = developer.encodePhoto(data, isRAW: photo.isRawPhoto, metadata: photo.metadata, info: info) else {
-            return .failure(.process)
+        guard let developed = developer.develop(photo, info: info) else { return .failure(.process) }
+        let file = Later<Data?> {
+            let data = developer.encode(developed.image, properties: developed.properties)
+            DevelopStep.enter(.save)
+            return data
         }
-
-        DevelopStep.enter(.save)
-        let authorized = DispatchSemaphore(value: 0)
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { _ in authorized.signal() }
-        authorized.wait()
-        let authorization = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        guard authorization == .authorized || authorization == .limited else { return .failure(.permission) }
-
-        // 사진 앱이 저장하는 동안 앱 안에서 볼 사본도 만든다.
-        let copy = OSAllocatedUnfairLock<SavedPhoto?>(initialState: nil), copying = DispatchGroup()
-        DispatchQueue.global(qos: .userInitiated).async(group: copying) {
-            let added = try? PhotoStore.add(output)
-            copy.withLock { $0 = added }
+        let copy = Later {
+            (try? PhotoStore.add(developed.image)).map { (photo: $0, thumbnail: PhotoStore.image(for: $0, longEdge: thumbnailEdge)) }
         }
-        let isSaved = (try? PHPhotoLibrary.shared().performChangesAndWait {
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: output, options: nil)
-        }) != nil
-        copying.wait()
-        let added = copy.withLock { $0 }
+        // 사진 앱이 저장을 준비하는 동안 파일을 만든다. 파일은 저장할 내용을 적는 블록 안에서 기다린다.
+        let canSave = isAllowedToSave()
+        let isSaved = canSave && (try? PHPhotoLibrary.shared().performChangesAndWait {
+            if let data = file.value { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }
+        }) != nil && file.value != nil
+        let added = copy.value
         guard isSaved else {
-            if let added { try? PhotoStore.remove(added) } // 사진 앱에 없는 사진이 목록에 남지 않게 한다
-            return .failure(.save)
+            if let added { try? PhotoStore.remove(added.photo) } // 사진 앱에 없는 사진이 목록에 남지 않게 한다
+            return .failure(!canSave ? .permission : file.value == nil ? .process : .save)
         }
         return added.map { .success($0) } ?? .failure(.album)
+    }
+
+    /// 사진 앱에 저장할 권한. 아직 묻지 않았으면 묻고 기다린다.
+    private nonisolated static func isAllowedToSave() -> Bool {
+        if PHPhotoLibrary.authorizationStatus(for: .addOnly) == .notDetermined {
+            let asked = DispatchSemaphore(value: 0)
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { _ in asked.signal() }
+            asked.wait()
+        }
+        return [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .addOnly))
     }
 }

@@ -23,7 +23,7 @@ enum PhotoStore {
             .map { SavedPhoto(url: $0) }
     }
 
-    static func add(_ encoded: Data) throws -> SavedPhoto {
+    static func add(_ image: CGImage) throws -> SavedPhoto {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var directory = folder
         var values = URLResourceValues()
@@ -33,8 +33,7 @@ enum PhotoStore {
         // 이름순이 곧 촬영순이 되도록 자릿수를 맞춘다.
         let name = String(format: "%015.0f.jpg", Date().timeIntervalSince1970 * 1000)
         let output = NSMutableData()
-        guard let source = CGImageSourceCreateWithData(encoded as CFData, nil),
-              let image = thumbnail(of: source, longEdge: longEdge),
+        guard let image = shrink(image),
               let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
             throw StoreError.encoding
         }
@@ -53,6 +52,17 @@ enum PhotoStore {
         guard let source = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
               let image = thumbnail(of: source, longEdge: longEdge) else { return nil }
         return UIImage(cgImage: image)
+    }
+
+    /// 긴 변이 `longEdge`를 넘지 않게 줄인다.
+    private static func shrink(_ image: CGImage) -> CGImage? {
+        let scale = min(1, CGFloat(longEdge) / CGFloat(max(image.width, image.height)))
+        let size = CGSize(width: (CGFloat(image.width) * scale).rounded(), height: (CGFloat(image.height) * scale).rounded())
+        guard let canvas = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: Pixels.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        canvas.interpolationQuality = .high
+        canvas.draw(image, in: CGRect(origin: .zero, size: size))
+        return canvas.makeImage()
     }
 
     private static func thumbnail(of source: CGImageSource, longEdge: Int) -> CGImage? {

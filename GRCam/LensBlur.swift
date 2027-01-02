@@ -80,12 +80,23 @@ final class LensBlur: @unchecked Sendable {
     /// 제때 끝나지 않아 아직 돌고 있는 찾기. `apply`에서만 쓴다.
     private var late: DispatchWorkItem?
 
+    /// 거리는 한 번에 하나씩 추정한다.
+    private let estimatingQueue = DispatchQueue(label: "camera.depth", qos: .userInitiated)
+    /// 촬영 화면에서 거리를 미리 구한다. 뉴럴 엔진을 쓸 때만 한다. GPU로 하면 촬영 화면이 끊긴다.
+    private(set) var ahead: DepthAhead!
+
     /// 첫 사진이 늦지 않게 모델을 바로 준비한다. 오래 걸리거나 끝나지 않아도 사진 저장을 막지 않게 따로 돌린다.
     /// 전에 확인한 뉴럴 엔진은 바로 불러온다. 처음이면 결과를 견줄 GPU용과 함께 준비하고, 뉴럴 엔진이 끝나지 않으면 GPU용을 쓴다.
     init() {
-        decision = Self.saved(Self.decisionKey)
-        attempts = Self.saved(Self.attemptsKey) ?? 0
+        decision = BuildMemory.value(Self.decisionKey)
+        attempts = BuildMemory.value(Self.attemptsKey) ?? 0
         needsSplash = decision == nil && attempts < 3
+        ahead = DepthAhead(queue: estimatingQueue, makeInput: { [unowned self] in
+            current?.unit == .neural ? Self.makeInput() : nil
+        }, estimate: { [unowned self] input in
+            guard let current, current.unit == .neural else { return nil }
+            return Self.predict(input, with: current.model)
+        })
         preparing.enter()
         settling.enter()
         let queue = DispatchQueue.global(qos: .userInitiated)
@@ -98,18 +109,6 @@ final class LensBlur: @unchecked Sendable {
             settling.leave()
         }
     }
-
-    /// 이 빌드와 iOS에서 저장한 값.
-    private static func saved<Value>(_ key: String) -> Value? {
-        (UserDefaults.standard.dictionary(forKey: key) as? [String: Value])?[environment]
-    }
-
-    private static func save(_ value: Any, for key: String) { UserDefaults.standard.set([environment: value], forKey: key) }
-
-    private static let environment: String = {
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        return "\(build), \(ProcessInfo.processInfo.operatingSystemVersionString)"
-    }()
 
     private var current: Prepared? {
         lock.lock()
@@ -172,7 +171,7 @@ final class LensBlur: @unchecked Sendable {
     private func prepareNeural() {
         // 앱을 여섯 번 켜도 끝내지 못했으면 준비가 앱을 끄는 것일 수도 있으므로 이 빌드에서는 더 하지 않는다.
         guard decision != false, attempts < 6 else { return report(NeuralReport(seconds: -3)) }
-        if decision == nil { Self.save(attempts + 1, for: Self.attemptsKey) }
+        if decision == nil { BuildMemory.save(attempts + 1, for: Self.attemptsKey) }
 
         // 물체 찾기도 뉴럴 엔진을 쓰고, 기기에 맞게 바꾸는 일은 한 번에 하나씩만 된다. 사진이 그 줄에 서지 않게 처음에는 물체 찾기를 먼저 준비한다.
         let warming = DispatchWorkItem {
@@ -213,7 +212,7 @@ final class LensBlur: @unchecked Sendable {
                 result.firstPace = expected.seconds
                 result.difference = found.depth.difference(from: expected.depth)
                 isGood = result.pace < result.firstPace && result.difference < Self.tolerance
-                Self.save(isGood, for: Self.decisionKey)
+                BuildMemory.save(isGood, for: Self.decisionKey)
                 UserDefaults.standard.removeObject(forKey: Self.attemptsKey)
             }
             lock.lock()
@@ -257,81 +256,75 @@ final class LensBlur: @unchecked Sendable {
         var diopters: Float
     }
 
+    /// 흐린 사진과, 실제로 쓴 초점.
+    struct Blurred {
+        var pixels: LinearPixels
+        var focus: Focus
+        var usesGPU: Bool
+        /// 임시: 거리를 어떻게 구했는지.
+        var report: DepthAhead.Report
+    }
+
     /// 똑바로 세운 사진의 초점 밖을 흐린다. `strength`는 흐림의 세기(1이면 35mm f/1.0).
-    /// 셀카면 `selfie`에 화각과 눌러서 초점을 맞췄는지를 넣는다. 얼굴을 찾아 초점과 거리를 다시 정한다.
-    /// 거리를 추정하지 못하면 nil. 실제로 쓴 초점과 GPU를 썼는지도 함께 돌려준다.
-    func apply(to source: LinearPixels, gain: Float, focus asked: Focus, strength: Float,
-               selfie: (focal: FocalLength, isTapped: Bool)?) -> (pixels: LinearPixels, focus: Focus, usesGPU: Bool)? {
+    /// 셀카면 `selfie`에 눌러서 초점을 맞췄는지를 넣는다. 얼굴을 찾아 초점과 거리를 다시 정한다.
+    /// `shot`은 찍는 순간에 미리 구해 둔 거리다. 거리를 추정하지 못하면 nil.
+    func apply(to source: LinearPixels, gain: Float, focus asked: Focus, strength: Float, framing: Framing, ahead shot: DepthAhead.Shot?,
+               selfie: Bool?) -> Blurred? {
         DevelopStep.enter(.depth)
         // 거리와 물체는 사람이 보는 것과 같은 밝기의 그림에서 찾는다.
         let shown = GREngine.proxy(of: source, gain: gain)
-        guard let depth = estimateDepth(of: shown) else { return nil }
-        DevelopStep.enter(.subject)
         let vision = shown.makeImage().map { VNImageRequestHandler(cgImage: $0, options: [:]) }
+        func points(_ focus: Focus) -> [lb_point] { focus.points.map { lb_point(x: Float($0.x), y: Float($0.y)) } }
+        func find(_ points: [lb_point]) -> Later<Subject?> { Later { [self] in vision.flatMap { findSubject(at: points, vision: $0) } } }
+
+        // 물체를 찾는 동안 거리를 사진에 맞추고 흐림을 준비한다. 셀카는 얼굴부터 찾아야 하고, 그러려면 거리를 알아야 한다.
+        let early = selfie == nil ? find(points(asked)) : nil
+        let taken = shot.flatMap { ahead.take($0, for: shown, framing: framing) }
+        guard let depth = taken?.depth ?? estimateDepth(of: shown) else { return nil }
         var focus = asked
         if let selfie, let vision {
-            focus = focusOnFaces(asked, isTapped: selfie.isTapped, focal: selfie.focal,
-                                 isPortrait: source.height > source.width, depth: depth, vision: vision)
+            DevelopStep.enter(.subject)
+            focus = focusOnFaces(asked, isTapped: selfie, focal: framing.focal, isPortrait: source.height > source.width, depth: depth, vision: vision)
         }
-        let points = focus.points.map { lb_point(x: Float($0.x), y: Float($0.y)) }
-        let subject = vision.flatMap { findSubject(at: points, vision: $0) }
+        let finding = early ?? find(points(focus))
+
         DevelopStep.enter(.blur)
         var result = LinearPixels(width: source.width, height: source.height), usesGPU = false
-        // C가 흐림을 다 계산할 때까지 거리와 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
         let succeeded = depth.values.withUnsafeBufferPointer { map in
-            (subject?.values ?? []).withUnsafeBufferPointer { mask in
-                source.data.withUnsafeBytes { input in
-                    result.data.withUnsafeMutableBytes { output -> Bool in
-                        guard let job = lb_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
-                                                  map.baseAddress, Int32(depth.width), Int32(depth.height),
-                                                  points, Int32(points.count), focus.diopters, strength,
-                                                  subject == nil ? nil : mask.baseAddress,
-                                                  Int32(subject?.width ?? 0), Int32(subject?.height ?? 0),
-                                                  output.bindMemory(to: UInt16.self).baseAddress) else { return false }
-                        defer { lb_destroy(job) }
-                        for pass in 0..<lb_pass_count() {
-                            // 가장 오래 걸리는 패스는 GPU로 계산하고, 안 되면 C로 계산한다.
-                            if pass == lb_gather_pass(), GPUEngine.shared?.gather(job) == true {
-                                usesGPU = true
-                                continue
-                            }
-                            GREngine.parallel(rows: Int(lb_pass_rows(job, pass)), band: 16) { lb_run(job, pass, $0, $1) }
-                        }
+            source.data.withUnsafeBytes { input in
+                result.data.withUnsafeMutableBytes { output -> Bool in
+                    guard let job = lb_create(input.bindMemory(to: UInt16.self).baseAddress, Int32(source.width), Int32(source.height),
+                                              map.baseAddress, Int32(depth.width), Int32(depth.height), strength,
+                                              output.bindMemory(to: UInt16.self).baseAddress) else { return false }
+                    defer { lb_destroy(job) }
+                    func run(_ passes: Range<Int32>) -> Bool {
+                        GREngine.run(passes, band: 16, rows: { lb_pass_rows(job, $0) }, steps: { lb_gpu(job, $0, $1) }, c: { lb_run(job, $0, $1, $2) })
+                    }
+                    let aiming = lb_aim_pass()
+                    _ = run(0..<aiming)
+                    DevelopStep.enter(.subject)
+                    let subject = finding.value
+                    DevelopStep.enter(.blur)
+                    // C가 흐림을 다 계산할 때까지 물체 그림을 읽으므로, 그동안 메모리를 붙잡아 둔다.
+                    return (subject?.values ?? []).withUnsafeBufferPointer { mask in
+                        let points = points(focus)
+                        guard lb_aim(job, points, Int32(points.count), focus.diopters, subject == nil ? nil : mask.baseAddress,
+                                     Int32(subject?.width ?? 0), Int32(subject?.height ?? 0)) != 0 else { return false }
+                        usesGPU = run(aiming..<lb_pass_count())
                         return true
                     }
                 }
             }
         }
-        return succeeded ? (result, focus, usesGPU) : nil
+        return succeeded ? Blurred(pixels: result, focus: focus, usesGPU: usesGPU, report: taken?.report ?? DepthAhead.Report()) : nil
     }
 
     // MARK: - 거리
 
-    private struct Depth {
-        let width: Int
-        let height: Int
-        /// 가까울수록 크다.
-        let values: [Float]
+    /// 사진에서 거리를 구한다. 촬영 화면에서 구하던 것이 있으면 끝날 때까지 기다린다.
+    private func estimateDepth(of source: Pixels) -> Depth? { estimatingQueue.sync { estimate(from: source) } }
 
-        func value(at point: CGPoint) -> Float {
-            let x = min(max(Int(point.x * CGFloat(width)), 0), width - 1), y = min(max(Int(point.y * CGFloat(height)), 0), height - 1)
-            return values[y * width + x]
-        }
-
-        /// 두 결과가 다른 정도. 0이면 같다. 숫자가 아닌 값이 섞였으면 무한대다.
-        func difference(from other: Depth) -> Float {
-            guard values.count == other.values.count else { return .infinity }
-            var apart: Float = 0, total: Float = 0
-            for (value, expected) in zip(values, other.values) {
-                apart += abs(value - expected)
-                total += abs(expected)
-            }
-            let result = apart / total
-            return result.isFinite ? result : .infinity
-        }
-    }
-
-    private func estimateDepth(of source: Pixels) -> Depth? {
+    private func estimate(from source: Pixels) -> Depth? {
         guard waitForModel(), let current, let input = modelInput(from: source) else { return nil }
         if let depth = Self.predict(input, with: current.model) { return depth }
         // 뉴럴 엔진이 계산하지 못하면 GPU로 돌아간다.
@@ -394,9 +387,11 @@ final class LensBlur: @unchecked Sendable {
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
         source.data.withUnsafeBytes { raw in
-            lb_shrink(raw.bindMemory(to: UInt8.self).baseAddress, Int32(source.width), Int32(source.height),
-                      base.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRow(buffer)),
-                      Int32(Self.inputWidth), Int32(Self.inputHeight))
+            GREngine.parallel(rows: Self.inputHeight, band: 49) {
+                lb_shrink(raw.bindMemory(to: UInt8.self).baseAddress, Int32(source.width), Int32(source.height),
+                          base.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRow(buffer)),
+                          Int32(Self.inputWidth), Int32(Self.inputHeight), $0, $1)
+            }
         }
         return buffer
     }
@@ -418,6 +413,14 @@ final class LensBlur: @unchecked Sendable {
     }
 
     // MARK: - 얼굴
+
+    /// 얼굴 찾기를 한 번 돌려 둔다. 아이폰은 처음 쓸 때만 기기에 맞게 준비하는데, 맥에서는 25초가 걸려 첫 셀카가 그만큼 늦어질 수 있다.
+    func prepareFaces() {
+        DispatchQueue.global(qos: .utility).async {
+            guard let sample = Self.makeSample() else { return }
+            try? VNImageRequestHandler(cvPixelBuffer: sample, options: [:]).perform([VNDetectFaceRectanglesRequest()])
+        }
+    }
 
     /// 어른 얼굴의 폭(m). 사람마다 1할쯤 다르다.
     private static let faceWidth: CGFloat = 0.15

@@ -1,23 +1,23 @@
 import SwiftUI
 import UIKit
 
-/// 메인 스레드가 바꾸고 비디오 큐가 읽는 프리뷰 화각.
-final class PreviewFocal: @unchecked Sendable {
+/// 메인 스레드가 바꾸고 비디오 큐가 읽는 화각과 든 방향.
+final class PreviewFraming: @unchecked Sendable {
     private let lock = NSLock()
-    private var focal: FocalLength
+    private var framing: Framing
 
-    init(_ focal: FocalLength) { self.focal = focal }
+    init(_ framing: Framing) { self.framing = framing }
 
-    func set(_ focal: FocalLength) {
+    func change(_ body: (inout Framing) -> Void) {
         lock.lock()
         defer { lock.unlock() }
-        self.focal = focal
+        body(&framing)
     }
 
-    func get() -> FocalLength {
+    func get() -> Framing {
         lock.lock()
         defer { lock.unlock() }
-        return focal
+        return framing
     }
 }
 

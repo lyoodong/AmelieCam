@@ -31,6 +31,8 @@ struct CaptureInfo {
     var pressedAt = ProcessInfo.processInfo.systemUptime
     /// 셔터를 누르고 초점이 잡힐 때까지 기다린 시간(초).
     var focusWait = 0.0
+    /// 임시: 셔터를 누르고 카메라에 사진을 맡길 때, 센서가 빛을 받기 시작할 때와 마칠 때까지 걸린 시간(초). 예: "call 0.01 open 0.05 close 0.10 "
+    var moments = ""
     /// 셔터를 누르고 아이폰이 사진을 넘겨줄 때까지 걸린 시간(초).
     var captureTime = 0.0
     /// 초점을 맞춘 곳. 센서 전체 기준 0~1 좌표다.
@@ -38,6 +40,15 @@ struct CaptureInfo {
     var focusSource = FocusSource.auto
     /// 렌즈에 얼룩이 있으면 1, 없으면 0, 아이폰이 아직 모르거나 알려 주지 않으면 -1.
     var smudge = -1
+    /// 찍는 순간의 촬영 화면에서 미리 구한 거리.
+    var depth: DepthAhead.Shot?
+
+    /// 사진의 화각과 든 방향.
+    var framing: Framing { Framing(focal: shot.focal, isSelfie: shot.isSelfie, turns: (Int(angle / 90) + uprightTurns) % 4) }
+
+    mutating func mark(_ moment: String) {
+        moments += String(format: "\(moment) %.2f ", ProcessInfo.processInfo.systemUptime - pressedAt)
+    }
 }
 
 extension AVCaptureDevice {
@@ -58,6 +69,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
 
     /// 카메라 화면과, 화면 전체의 35mm 환산 화각(mm).
     var onFrame: ((CIImage, CGFloat) -> Void)?
+    /// 카메라에 사진을 맡기기 바로 전에 부른다.
+    var onShoot: (() -> DepthAhead.Shot)?
     var onPhoto: ((Result<AVCapturePhoto, Error>, CaptureInfo) -> Void)?
     var onCaptureFinished: (() -> Void)?
 
@@ -106,6 +119,8 @@ final class CaptureService: NSObject, @unchecked Sendable {
                 if isNew { try configure(position) }
                 self.focal = focal
                 tracker.look(within: area)
+                // RAW에 쓸 메모리를 미리 잡아 둔다. 그러지 않으면 셔터를 누른 뒤에 잡느라 늦어질 수 있다.
+                if isNew { photoOutput.setPreparedPhotoSettingsArray([makeSettings(usesRAW: true)], completionHandler: nil) }
                 if isNew || !session.isRunning {
                     if !session.isRunning { session.startRunning() }
                     startFocus(isNewCamera: isNew)
@@ -164,14 +179,9 @@ final class CaptureService: NSObject, @unchecked Sendable {
             pending.smudge = device.isLensSmudged.map { $0 ? 1 : 0 } ?? -1
         }
         isDelivered = false
-
-        let settings = makeSettings(usesRAW: info.shot.usesRAW)
-        settings.photoQualityPrioritization = .speed // 다중 프레임 합성·강한 샤프닝 최소화
-        settings.flashMode = .off
-        if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
-            settings.isShutterSoundSuppressionEnabled = true // 지원하지 않는 기기에서 켜면 앱이 종료된다
-        }
-        photoOutput.capturePhoto(with: settings, delegate: self)
+        pending.depth = onShoot?()
+        pending.mark("call")
+        photoOutput.capturePhoto(with: makeSettings(usesRAW: info.shot.usesRAW), delegate: self)
     }
 
     /// 렌즈 위치로 초점 거리를 어림한다. 렌즈는 거리의 역수에 비례해 움직인다.
@@ -186,6 +196,16 @@ final class CaptureService: NSObject, @unchecked Sendable {
     }
 
     private func makeSettings(usesRAW: Bool) -> AVCapturePhotoSettings {
+        let settings = chooseFormat(usesRAW: usesRAW)
+        settings.photoQualityPrioritization = .speed // 다중 프레임 합성·강한 샤프닝 최소화
+        settings.flashMode = .off
+        if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
+            settings.isShutterSoundSuppressionEnabled = true // 지원하지 않는 기기에서 켜면 앱이 종료된다
+        }
+        return settings
+    }
+
+    private func chooseFormat(usesRAW: Bool) -> AVCapturePhotoSettings {
         // 아이폰의 처리를 거치지 않은 RAW로 찍는다. 지원하지 않는 기기이거나 껐을 때만 보통 사진으로 찍는다.
         if usesRAW, let raw = photoOutput.availableRawPhotoPixelFormatTypes.first(where: {
             AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
@@ -485,11 +505,13 @@ extension CaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
 extension CaptureService: AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput,
                      willCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+        pending.mark("open")
         muteShutter()
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput,
                      didCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+        pending.mark("close")
         muteShutter()
     }
 
