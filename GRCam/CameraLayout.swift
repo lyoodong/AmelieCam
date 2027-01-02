@@ -5,8 +5,8 @@ import CoreGraphics
 /// BDNM T&O 1.0(5.1)의 배치를 따른다. 왼쪽에 검은 프레임을 두른 프리뷰가 있고, 오른쪽에 버튼이 두 줄로 선다.
 /// 왼쪽 줄은 HDF, 화각, 카메라 전환이고, 오른쪽 줄은 격자, 셔터, 찍은 사진이다.
 struct CameraLayout {
-    /// 띠의 두께 ÷ 사진의 높이(393pt 화면에서 32pt)와, 양옆 선의 두께 ÷ 사진의 폭.
-    private static let bar: CGFloat = 0.0973, line: CGFloat = 0.0025
+    /// 사진 위아래의 검은 띠와 양옆의 선의 두께.
+    private static let bar: CGFloat = 40, line: CGFloat = 1
 
     /// 화면 위아래 여백을 띠로 쓰는 검은 프레임. 화면에만 있고 저장하는 사진에는 넣지 않는다.
     let frame: CGRect
@@ -25,10 +25,10 @@ struct CameraLayout {
         let outer = size.width - 94, inner = size.width - 174, middle = size.height / 2
         let left = max(leading, 16), right = size.width - 208
         // 띠까지 합쳐 화면 높이를 채운다. 폭이 모자란 작은 아이폰에서만 줄어든다.
-        let height = min(size.height / (1 + 2 * Self.bar), (right - left + 8) / aspect)
+        let height = min(size.height - 2 * Self.bar, (right - left + 8) / aspect)
         let width = height * aspect
         photo = CGRect(x: (left + right - width) / 2, y: middle - height / 2, width: width, height: height)
-        frame = photo.insetBy(dx: -width * Self.line, dy: -height * Self.bar)
+        frame = photo.insetBy(dx: -Self.line, dy: -Self.bar)
         hdf = CGPoint(x: inner, y: 60)
         focal = CGPoint(x: inner, y: middle)
         flip = CGPoint(x: inner, y: size.height - 60)
