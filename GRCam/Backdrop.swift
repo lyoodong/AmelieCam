@@ -8,7 +8,12 @@ struct BackdropColor: Equatable {
 
     private init(value: SIMD3<Double>) { self.value = value }
 
-    /// 장면에서 뽑은 색을 그대로 쓴다.
+    /// 프리뷰의 양옆에서의 밝기와, 화면 양 끝에서의 밝기.
+    static let near = 0.32, far = 0.07
+    /// 뽑은 색을 이만큼 진하게 한다. 1이면 그대로다.
+    private static let vividness = 1.4
+
+    /// 장면에서 뽑은 색을 진하게 한다.
     /// 프리뷰를 보는 데 끼어들지 않도록 밝기는 장면과 관계없이 어둡게 고정한다.
     init(sampling pixels: Pixels) {
         let columns = 32, rows = 24
@@ -28,8 +33,11 @@ struct BackdropColor: Equatable {
             }
         }
         let mean: SIMD3<Double> = SIMD3<Double>(sum.x, sum.y, sum.z) / sum.w
-        let scale: Double = 0.24 / max(mean.max(), 0.01)
-        value = mean * scale
+        let gray = SIMD3<Double>(repeating: mean.sum() / 3)
+        let boosted: SIMD3<Double> = gray + (mean - gray) * Self.vividness
+        let vivid = boosted.clamped(lowerBound: .zero, upperBound: .one)
+        let scale: Double = Self.near / max(vivid.max(), 0.01)
+        value = vivid * scale
     }
 
     func isClose(to other: BackdropColor) -> Bool {
@@ -57,8 +65,8 @@ struct BackdropView: View {
     /// 프리뷰의 자리.
     let photo: CGRect
 
-    /// 화면 끝에서 덮는 검은색의 진하기. 밝기가 24%에서 5%로 내려간다.
-    private static let shade = Color.black.opacity(1 - 0.05 / 0.24)
+    /// 화면 끝에서 덮는 검은색의 진하기.
+    private static let shade = Color.black.opacity(1 - BackdropColor.far / BackdropColor.near)
 
     var body: some View {
         let value = backdrop.color.value
