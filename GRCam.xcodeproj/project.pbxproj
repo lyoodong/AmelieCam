@@ -131,7 +131,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "사진을 촬영하기 위해 카메라를 사용합니다.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "촬영 화면에 지금 있는 도시 이름을 보여 줍니다. 사진에는 저장하지 않습니다.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "촬영한 사진을 사진 앱에 저장합니다.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -167,7 +166,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "사진을 촬영하기 위해 카메라를 사용합니다.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "촬영 화면에 지금 있는 도시 이름을 보여 줍니다. 사진에는 저장하지 않습니다.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "촬영한 사진을 사진 앱에 저장합니다.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

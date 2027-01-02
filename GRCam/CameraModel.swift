@@ -37,7 +37,6 @@ final class CameraModel: ObservableObject {
 
     let preview: PreviewView
     let backdrop = Backdrop()
-    let info = ShotInfo()
     private let service = CaptureService()
     private let developer: PhotoDeveloper
     private let previewFraming: PreviewFraming
@@ -87,7 +86,7 @@ final class CameraModel: ObservableObject {
                 preview?.show(frame)
                 if let color = frame.backdrop {
                     backdrop?.update(color)
-                    self?.updateInfo()
+                    self?.checkLens()
                 }
             }
         }
@@ -200,9 +199,9 @@ final class CameraModel: ObservableObject {
         UserDefaults.standard.set(grain, forKey: Self.grainKey)
     }
 
-    /// 켜진 필름이면 끄고, 아니면 그 필름으로 바꾼다. 한 번에 하나만 입힌다.
-    func toggle(_ film: Film) {
-        shot.film = shot.film == film ? nil : film
+    /// 필름을 빼고 리코의 색으로 돌아간다.
+    func removeFilm() {
+        shot.film = nil
         lookChanged()
     }
 
@@ -258,7 +257,6 @@ final class CameraModel: ObservableObject {
         }
         status = .ready
         self.device = device
-        info.start()
 
         let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         rotation = coordinator
@@ -274,16 +272,9 @@ final class CameraModel: ObservableObject {
         ) { [service] _ in service.sceneChanged() }
     }
 
-    /// 배경색을 뽑을 때마다 촬영 정보도 새로 읽는다. 카메라가 쉬는 동안에는 읽지 않는다.
-    private func updateInfo() {
-        guard let device else { return }
-        info.update(from: device)
-        checkLens(of: device)
-    }
-
-    /// 렌즈에 얼룩이 생기면 한 번만 잠깐 알린다. 닦은 뒤에 또 묻으면 다시 알린다.
-    private func checkLens(of device: AVCaptureDevice) {
-        guard let found = device.isLensSmudged, found != isSmudged else { return }
+    /// 렌즈에 얼룩이 생기면 한 번만 잠깐 알린다. 닦은 뒤에 또 묻으면 다시 알린다. 배경색을 뽑을 때마다 본다.
+    private func checkLens() {
+        guard let found = device?.isLensSmudged, found != isSmudged else { return }
         isSmudged = found
         showsSmudge = found
         guard found else { return }
