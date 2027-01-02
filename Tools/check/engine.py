@@ -6,8 +6,8 @@
 2. 색: 회색이 회색으로 남고 밝기가 측정한 GR 곡선과 같은지, 어둡게 현상해도 하얀 곳이 하얀지
 3. HDF: 무늬의 굵기마다 대비가 줄어드는 비율이 실제 GR IIIx HDF와 같은지, 전체 밝기는 그대로인지
 4. 입자: 끄면 그대로이고, 켜면 색과 전체 밝기는 그대로 둔 채 밝기만 흔들리는지
-5. 촬영 화면: 색을 입혀도 밝기 순서가 뒤집히지 않고 흰색은 흰색, 회색은 회색인지, 사진을 화면의 밝기에 맞추는지
-6. 룩: 필름 색과 인화지를 입혀도 밝기가 뒤집히거나 계단이 지지 않는지, 촬영 화면과 사진의 색이 같은지
+5. 하이라이트: 밝은 곳만 눌리고 흰색은 흰색으로 남는지
+6. 룩: 필름 색과 인화지를 입혀도 밝기가 뒤집히거나 계단이 지지 않는지
 """
 import ctypes
 import math
@@ -122,48 +122,7 @@ with tempfile.TemporaryDirectory() as name:
     report(all(abs(s[0] - flat[0]) < 0.3 and s[3] for s in shakes.values()), "입자: 회색은 회색으로, 전체 밝기는 그대로")
     report(abs(full[1] - wide[1]) < 0.5 and abs(full[2] - wide[2]) < 0.15, f"입자: 40mm와 28mm의 굵기가 같음(닮음 {full[2]:.2f}, {wide[2]:.2f})")
 
-    # 5. 촬영 화면. 회색은 사진과 같은 곡선을 지나야 하고, 진한 색은 옅어져야 한다.
-    library = folder / "view.so"
-    subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-Wno-unknown-pragmas", app / "gr_engine.c", "-o", library, "-lm"], check=True)
-    engine = ctypes.CDLL(str(library))
-    engine.gr_view_create.restype, engine.gr_view_create.argtypes = ctypes.c_void_p, [ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_void_p]
-    engine.gr_view_run.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32]
-    engine.gr_view_destroy.argtypes = [ctypes.c_void_p]
-    engine.gr_light.restype, engine.gr_light.argtypes = ctypes.c_float, [ctypes.c_uint8]
-
-    def show(pixels, gain, shoulder=0.0, fade=0.0):
-        view = engine.gr_view_create(gain, shoulder, fade, None)
-        buffer = ctypes.create_string_buffer(pixels, len(pixels))
-        engine.gr_view_run(view, buffer, len(pixels) // 4, 0, 1)
-        engine.gr_view_destroy(view)
-        return buffer.raw
-
-    def srgb(v):
-        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
-
-    def tone(light):
-        place = math.sqrt(min(light, 1)) * 256
-        low = min(int(place), 255)
-        return (curve[low] + (curve[low + 1] - curve[low]) * (place - low)) * 255
-
-    report(max(abs(engine.gr_light(i) - srgb(i / 255)) for i in range(256)) < 1e-6, "촬영 화면: 화면 값 → 빛의 양")
-    grays = bytes(v for i in range(256) for v in (i, i, i, 255))
-    for gain in (0.35, 1.0, 2.0):
-        shown = show(grays, gain)
-        line = shown[0::4]
-        worst = max(abs(line[i] - tone(srgb(i / 255) * gain)) for i in range(256) if gain >= 1 or srgb(i / 255) < 0.6)
-        report(line == shown[1::4] == shown[2::4] and list(line) == sorted(line) and line[255] == 255 and worst < 2.5,
-               f"촬영 화면 {gain}배: 회색은 회색, 흰색은 흰색, 사진과의 차이 최대 {worst:.1f}")
-    grays = bytes(v for i in range(256) for v in (i, i, i, 255))
-    lifted = show(grays, 1.0, fade=0.06)[0::4]
-    plain = show(grays, 1.0)[0::4]
-    report(lifted[0] > plain[0] + 10 and lifted[255] == 255 and list(lifted) == sorted(lifted) and all(a >= b for a, b in zip(lifted, plain)),
-           f"촬영 화면 fade: 그림자 들림({plain[0]}→{lifted[0]}), 흰색은 흰색, 역전 없음")
-    red = show(bytes((200, 60, 60, 255)), 1.0)
-    pure = [tone(srgb(v / 255)) for v in (200, 60, 60)]
-    report(red[0] - red[1] < pure[0] - pure[1] and red[1] == red[2], "촬영 화면: 진한 색은 옅어짐")
-
-    # 하이라이트 롤오프: 밝은 곳을 눌러 하늘이 하얗게 날아가지 않게 하고, 중간 밝기는 거의 그대로 둔다.
+    # 5. 하이라이트 롤오프: 밝은 곳을 눌러 하늘이 하얗게 날아가지 않게 하고, 중간 밝기는 거의 그대로 둔다.
     steps = [i / 64 for i in range(65)]
     source.write_bytes(gray_row([v * v for v in steps for _ in range(16)]) * 16)
     for shoulder in (0.3, 0.5):
@@ -178,6 +137,9 @@ with tempfile.TemporaryDirectory() as name:
                f"하이라이트 롤오프 {shoulder}: 밝은 곳 눌림(상위 {pm[-8]}→{bm[-8]}), 중간 유지, 흰색은 흰색, 역전 없음")
 
     # 6. 룩
+    library = folder / "engine.so"
+    subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-Wno-unknown-pragmas", app / "gr_engine.c", "-o", library, "-lm"], check=True)
+    engine = ctypes.CDLL(str(library))
     engine.gr_look_create.restype, engine.gr_look_create.argtypes = ctypes.c_void_p, [ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32]
     engine.gr_look_apply.argtypes = [ctypes.c_void_p, ctypes.c_float * 3]
     engine.gr_look_destroy.argtypes = [ctypes.c_void_p]
@@ -197,9 +159,7 @@ with tempfile.TemporaryDirectory() as name:
     ramp = [apply(printed, *[i / 255] * 3) for i in range(256)]
     report(all(max(c) - min(c) < 0.02 for c in ramp) and [c[0] for c in ramp] == sorted(c[0] for c in ramp) and
            abs(ramp[0][0] - 25.8) < 2 and abs(ramp[255][0] - 211) < 2, f"인화지: 회색은 회색, 검정은 {ramp[0][0]:.0f}, 흰색은 {ramp[255][0]:.0f}")
-    bent, stepped, apart = [], [], []
-    seen = bytes(v for color in colors for v in (*(round(c * 255) for c in color), 255))
-    before = show(seen, 1.0)
+    bent, stepped = [], []
     for name, path in paths.items():
         lut = path.read_bytes()
         for uses_print in (0, 1):
@@ -207,15 +167,8 @@ with tempfile.TemporaryDirectory() as name:
             grays_out = [sum(w * v for w, v in zip((0.2126, 0.7152, 0.0722), apply(look, *[i / 255] * 3))) for i in range(256)]
             bent.append(min(b - a for a, b in zip(grays_out, grays_out[1:])))
             stepped.append(max(b - a for a, b in zip(grays_out, grays_out[1:])))
-            view = engine.gr_view_create(1.0, 0.0, 0.0, look)
-            buffer = ctypes.create_string_buffer(seen, len(seen))
-            engine.gr_view_run(view, buffer, len(seen) // 4, 0, 1)
-            engine.gr_view_destroy(view)
-            apart.append(max(abs(buffer.raw[i * 4 + c] - v) for i in range(len(colors))
-                             for c, v in enumerate(apply(look, *(before[i * 4 + k] / 255 for k in range(3))))))
             engine.gr_look_destroy(look)
     report(len(paths) == 16 and min(bent) > -0.05 and max(stepped) < 4, f"필름 {len(paths)}개: 밝기 역전 없음, 회색 한 칸의 가장 큰 변화 {max(stepped):.1f}")
-    report(max(apart) < 3, f"촬영 화면의 룩은 사진의 룩과 같음(최대 차이 {max(apart):.1f})")
     width, height = 480, 360
     source.write_bytes(pack([v for y in range(height) for x in range(width) for v in (x / width, y / height, (x + y) / (width + height), 1.0)]))
     look = {"LUT": str(paths["tno5"]), "PRINT": "1"}

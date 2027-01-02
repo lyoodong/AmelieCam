@@ -1,6 +1,7 @@
 import CoreImage
 import CoreVideo
 import ImageIO
+import os
 
 /// 카메라가 넘겨준 사진.
 struct ShotPhoto {
@@ -12,8 +13,8 @@ struct ShotPhoto {
     var makeFile: () -> Data?
 }
 
-/// 촬영 화면에 리코 GR의 색과 고른 룩을 입혀 보여 주고, 촬영한 RAW를 같은 색으로 현상해 인코딩한다.
-/// Core Image는 RAW 풀기·축소·인코딩에만 쓰고 색과 HDF는 GREngine이, 촬영 화면의 색은 ViewTone이 계산한다.
+/// 촬영 화면은 카메라 그대로 보여 주고, 촬영한 RAW에만 리코 GR의 색과 고른 룩을 입혀 인코딩한다.
+/// Core Image는 RAW 풀기·축소·인코딩에만 쓰고 색과 HDF는 GREngine이 계산한다.
 final class PhotoDeveloper: @unchecked Sendable {
     struct Preview {
         let image: CGImage
@@ -35,28 +36,27 @@ final class PhotoDeveloper: @unchecked Sendable {
     /// 열리지 않거나, 크기나 기준 노출부터 달라 견줄 수 없을 때의 값.
     private static let mismatch = 9.0
 
-    private let viewTone = ViewTone()
+    private let light = OSAllocatedUnfairLock<gr_levels?>(initialState: nil)
     private let context = CIContext(options: [
         .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!,
         .cacheIntermediates: false
     ])
 
     /// 지금 촬영 화면의 빛의 양.
-    var viewLight: gr_levels? { viewTone.light }
+    var viewLight: gr_levels? { light.withLock { $0 } }
 
-    /// 촬영 화면에 입힐 필름과 인화지 효과를 바꾼다.
-    func showLook(of shot: ShotSettings) { viewTone.show(Look(shot)) }
-
-    /// 저장 사진과 같은 구도로 자르고 색을 입힌다. HDF와 입자는 찍은 뒤에만 입힌다. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
+    /// 카메라 화면 그대로, 저장 사진과 같은 구도로 잘라 보여 준다. `equivalent`는 카메라 화면 전체의 환산 화각(mm).
     func preview(_ image: CIImage, equivalent: CGFloat, focal: FocalLength, samplesBackdrop: Bool) -> Preview? {
         let area = Frame.area(in: image.extent, equivalent: equivalent, focal: focal)
         let scale = min(1, Self.previewLongEdge / max(area.width, area.height))
         var shown = Pixels(width: max(1, Int((area.width * scale).rounded())), height: max(1, Int((area.height * scale).rounded())))
         render(image.cropped(to: area), width: shown.width, height: shown.height, into: &shown.data,
-               pixelBytes: 4, format: .RGBA8, colorSpace: Pixels.colorSpace)
-        if samplesBackdrop { viewTone.measure(shown) }
-        viewTone.apply(to: &shown)
-        guard let result = shown.makeImage() else { return nil }
+               pixelBytes: 4, format: .RGBA8, colorSpace: Pixels.viewColorSpace)
+        if samplesBackdrop {
+            let levels = shown.levels
+            light.withLock { $0 = levels }
+        }
+        guard let result = shown.makeImage(in: Pixels.viewColorSpace) else { return nil }
         return Preview(image: result, visibleCrop: Frame.share(of: area, in: image.extent),
                        backdrop: samplesBackdrop ? BackdropColor(sampling: shown) : nil)
     }

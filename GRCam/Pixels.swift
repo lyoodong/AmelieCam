@@ -9,9 +9,10 @@ private extension Data {
     }
 }
 
-/// 줄 사이 여백이 없는 RGBA8(sRGB) 픽셀.
+/// 줄 사이 여백이 없는 RGBA8 픽셀. 저장하는 사진은 sRGB이고, 촬영 화면은 아이폰의 색을 잃지 않게 Display P3다.
 struct Pixels {
     static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let viewColorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
 
     let width: Int
     let height: Int
@@ -23,11 +24,25 @@ struct Pixels {
         data = .shared(width * height * 4)
     }
 
-    func makeImage() -> CGImage? {
+    func makeImage(in colorSpace: CGColorSpace = Pixels.colorSpace) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: Self.colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// 빛의 양(0~1)으로 바꾼 초록의 중간값과 상위 1%. `LinearPixels.levels`와 같은 방법으로 잰다.
+    var levels: gr_levels {
+        let count = width * height
+        guard count > 0 else { return gr_levels(middle: 0, high: 0) }
+        let greens: [UInt8] = data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> [UInt8] in
+            stride(from: 0, to: count, by: max(1, count / 2048)).map { raw[$0 * 4 + 1] }
+        }.sorted()
+        func light(_ value: UInt8) -> Float {
+            let v = Float(value) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return gr_levels(middle: light(greens[greens.count / 2]), high: light(greens[greens.count * 99 / 100]))
     }
 }
 

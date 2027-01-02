@@ -199,20 +199,3 @@ kernel void develop_finish(constant develop_shape &s [[buffer(0)]], const device
     }
     dst[y * s.width + x] = out;
 }
-
-// ---- 촬영 화면 ----
-
-// 촬영 화면에 GR의 색과 고른 룩을 입힌다.
-kernel void view_tone(const device gr_view &view [[buffer(0)]], device uchar4 *pixels [[buffer(1)]], constant int32_t &width [[buffer(2)]],
-                      uint2 at [[thread_position_in_grid]]) {
-    const uchar4 from = pixels[at.y * width + at.x];
-    const float3 rgb = float3(view.light[from.r], view.light[from.g], view.light[from.b]);
-    const float gray = 0.2126f * rgb.r + 0.7152f * rgb.g + 0.0722f * rgb.b;
-    uchar4 to = from;
-    for (int c = 0; c < 3; c++) to[c] = view.shown[int32_t(clamp01(gray + (rgb[c] - gray) * 0.67f) * VIEW_STEPS + 0.5f)]; // gr_engine.c의 VIEW_COLOR
-    if (view.has_look) {
-        const color4 mixed = sample_lut(view.look, view.nodes[to.r], view.nodes[to.g], view.nodes[to.b]) * 255 + 0.5f;
-        to.rgb = uchar3(mixed.rgb);
-    }
-    pixels[at.y * width + at.x] = to;
-}

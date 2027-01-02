@@ -66,7 +66,6 @@ final class CameraModel: ObservableObject {
         }
         shot.usesPrint = UserDefaults.standard.bool(forKey: Self.printKey)
         self.shot = shot
-        developer.showLook(of: shot)
         let previewFocal = OSAllocatedUnfairLock(initialState: shot.focal)
         self.previewFocal = previewFocal
         let backdrop = self.backdrop
@@ -190,23 +189,22 @@ final class CameraModel: ObservableObject {
     /// 필름을 빼고 리코의 색으로 돌아간다.
     func removeFilm() {
         shot.film = nil
-        lookChanged()
+        saveLook()
     }
 
     /// 버전을 고르면 그 필름을 켠다.
     func select(version: Int, of film: Film) {
         shot.versions[film] = version
         shot.film = film
-        lookChanged()
+        saveLook()
     }
 
     func togglePrint() {
         shot.usesPrint.toggle()
-        lookChanged()
+        saveLook()
     }
 
-    private func lookChanged() {
-        developer.showLook(of: shot)
+    private func saveLook() {
         let versions = shot.versions.map { ($0.key.rawValue, $0.value) }
         UserDefaults.standard.set(shot.film?.rawValue, forKey: Self.filmKey)
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: versions), forKey: Self.versionsKey)

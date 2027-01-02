@@ -88,7 +88,7 @@ struct CameraScreen: View {
             .disabled(model.status != .ready)
     }
 
-    /// 하이라이트 확산 필터를 켜고 끈다. 촬영 화면에는 색만 입히므로 찍은 사진에서만 보인다.
+    /// 하이라이트 확산 필터를 켜고 끈다. 촬영 화면은 카메라 그대로라 찍은 사진에서만 보인다.
     private var hdfToggle: some View {
         Button { model.toggleHDF() } label: {
             RoundControl(size: 56) {

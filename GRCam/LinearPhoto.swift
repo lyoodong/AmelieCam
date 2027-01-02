@@ -9,8 +9,8 @@ struct LinearPhoto {
     /// RAW에 더 곱하는 값. 아이폰은 같은 장면을 GR보다 밝게 찍어서 기준 노출만 맞추면 하늘이 날아간다.
     private static let rawBrightness: Float = 0.6
 
-    /// 촬영 화면이 남기는 채도. gr_engine.c의 VIEW_COLOR와 같은 값이다.
-    private static let viewColor: CGFloat = 0.67
+    /// 아이폰이 처리한 사진에서 남기는 채도. 아이폰은 GR보다 색이 진하다. 같은 장면을 아이폰 15 프로와 GR IIIx로 찍은 두 쌍에서 쟀다.
+    private static let keptColor: CGFloat = 0.67
 
     let image: CIImage
     /// RAW에 적힌 기준 노출(EV).
@@ -76,13 +76,13 @@ struct LinearPhoto {
         gain = min(max(exp2(baseline - Self.referenceExposure), 0.7), 4) * Self.rawBrightness
     }
 
-    /// 아이폰이 처리한 보통 사진. 촬영 화면의 영상과 같은 처리를 거쳤으므로, 밝기와 채도를 촬영 화면과 똑같이 맞춰 GR의 곡선에 넣는다.
+    /// 아이폰이 처리한 보통 사진. 채도를 GR에 맞춰 줄이고 밝기는 그대로 GR의 곡선에 넣는다.
     init?(processed data: Data) {
         guard let output = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
         // 작업 색 공간(선형 P3)의 밝기를 남기고 색만 줄인다.
-        let light: [CGFloat] = [0.229, 0.6917, 0.0793], rest = 1 - Self.viewColor
+        let light: [CGFloat] = [0.229, 0.6917, 0.0793], rest = 1 - Self.keptColor
         func row(_ channel: Int) -> CIVector {
-            func share(_ i: Int) -> CGFloat { rest * light[i] + (i == channel ? Self.viewColor : 0) }
+            func share(_ i: Int) -> CGFloat { rest * light[i] + (i == channel ? Self.keptColor : 0) }
             return CIVector(x: share(0), y: share(1), z: share(2), w: 0)
         }
         image = output.applyingFilter("CIColorMatrix", parameters: ["inputRVector": row(0), "inputGVector": row(1), "inputBVector": row(2)])

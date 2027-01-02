@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 프리뷰에서 뽑은 배경색. 값은 sRGB(0~1)이다.
+/// 프리뷰에서 뽑은 배경색. 값은 Display P3(0~1)이다.
 struct BackdropColor: Equatable {
     static let initial = BackdropColor(value: SIMD3(0.19, 0.19, 0.21))
 
@@ -8,7 +8,7 @@ struct BackdropColor: Equatable {
 
     private init(value: SIMD3<Double>) { self.value = value }
 
-    /// 장면에서 뽑은 색과 회색을 반씩 섞는다.
+    /// 장면에서 뽑은 색을 그대로 쓴다.
     /// 프리뷰를 보는 데 끼어들지 않도록 밝기는 장면과 관계없이 어둡게 고정한다.
     init(sampling pixels: Pixels) {
         let columns = 32, rows = 24
@@ -28,10 +28,8 @@ struct BackdropColor: Equatable {
             }
         }
         let mean: SIMD3<Double> = SIMD3<Double>(sum.x, sum.y, sum.z) / sum.w
-        let gray: Double = mean.sum() / 3
         let scale: Double = 0.24 / max(mean.max(), 0.01)
-        let mixed: SIMD3<Double> = (mean + gray) * 0.5
-        value = mixed * scale
+        value = mean * scale
     }
 
     func isClose(to other: BackdropColor) -> Bool {
@@ -65,7 +63,7 @@ struct BackdropView: View {
     var body: some View {
         let value = backdrop.color.value
         // 단색 위에 검은 그라데이션을 덮어 색만 부드럽게 바꾼다.
-        Color(.sRGB, red: value.x, green: value.y, blue: value.z)
+        Color(.displayP3, red: value.x, green: value.y, blue: value.z)
             .animation(.easeInOut(duration: 1.2), value: backdrop.color)
             .overlay {
                 HStack(spacing: 0) {

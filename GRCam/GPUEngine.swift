@@ -10,10 +10,9 @@ final class GPUEngine: @unchecked Sendable {
     private static let kernels = ["develop_shrink", "develop_shrink_veil", "develop_spread", "develop_tone", "develop_finish"]
     private static let page = Int(GPU_PAGE)
 
-    let device: MTLDevice
-    let queue: MTLCommandQueue
+    private let device: MTLDevice
+    private let queue: MTLCommandQueue
     private let pipelines: [String: MTLComputePipelineState]
-    private let toning: MTLComputePipelineState
 
     private init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { return nil }
@@ -21,10 +20,9 @@ final class GPUEngine: @unchecked Sendable {
             library.makeFunction(name: name).flatMap { try? device.makeComputePipelineState(function: $0) }
         }
         let made = Self.kernels.compactMap { name in pipeline(name).map { (name, $0) } }
-        guard made.count == Self.kernels.count, let toning = pipeline("view_tone") else { return nil }
+        guard made.count == Self.kernels.count else { return nil }
         self.device = device
         self.queue = queue
-        self.toning = toning
         pipelines = Dictionary(uniqueKeysWithValues: made)
     }
 
@@ -65,25 +63,6 @@ final class GPUEngine: @unchecked Sendable {
         guard let data = memory.data else { return nil }
         guard Self.isShareable(data) else { return device.makeBuffer(bytes: data, length: memory.bytes) }
         return device.makeBuffer(bytesNoCopy: UnsafeMutableRawPointer(mutating: data), length: (memory.bytes + Self.page - 1) / Self.page * Self.page)
-    }
-
-    /// 촬영 화면의 색을 정한 표를 GPU가 읽게 옮긴다.
-    func load(_ view: OpaquePointer) -> MTLBuffer? { device.makeBuffer(bytes: UnsafeRawPointer(view), length: gr_view_size()) }
-
-    /// 촬영 화면의 픽셀(RGBA8)을 옮겨 둘 자리.
-    func makeBuffer(bytes: Int) -> MTLBuffer? { device.makeBuffer(length: bytes) }
-
-    /// gr_engine.c의 gr_view_run을 대신한다. `pixels`를 바로 고친다.
-    func tone(_ pixels: MTLBuffer, width: Int, height: Int, view: MTLBuffer) -> Bool {
-        guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else { return false }
-        var row = Int32(width)
-        encoder.setComputePipelineState(toning)
-        encoder.setBuffer(view, offset: 0, index: 0)
-        encoder.setBuffer(pixels, offset: 0, index: 1)
-        encoder.setBytes(&row, length: MemoryLayout<Int32>.size, index: 2)
-        dispatch(encoder, toning, width: width, height: height)
-        encoder.endEncoding()
-        return finish(commands)
     }
 
     private func dispatch(_ encoder: MTLComputeCommandEncoder, _ pipeline: MTLComputePipelineState, width: Int, height: Int) {

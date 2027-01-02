@@ -73,15 +73,4 @@ for (width, height) in sizes {
     }
 }
 
-// 2. 촬영 화면. 아무 색이나 넣어 본다.
-let width = 1440, height = 1080
-let pixels = (0..<width * height * 4).map { _ in UInt8(random() * 255.99) }
-for (name, look) in looks {
-    guard let view = gr_view_create(0.83, 0.95, 0.06, look), let table = gpu.load(view), let canvas = gpu.makeBuffer(bytes: pixels.count) else { exit(1) }
-    canvas.contents().copyMemory(from: pixels, byteCount: pixels.count)
-    let isDone = gpu.tone(canvas, width: width, height: height, view: table)
-    var expected = pixels
-    gr_view_run(view, &expected, Int32(width), 0, Int32(height))
-    report(isDone && memcmp(expected, canvas.contents(), pixels.count) == 0, "촬영 화면, \(name): C와 같음")
-}
 exit(failed ? 1 : 0)

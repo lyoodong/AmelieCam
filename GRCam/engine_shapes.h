@@ -11,7 +11,7 @@ typedef metal::float4 color4;
 typedef float color4 __attribute__((vector_size(16)));
 #endif
 
-enum { LUT_SIZE = 33, LUT_NODES = LUT_SIZE * LUT_SIZE * LUT_SIZE, VIEW_STEPS = 4096, LOOK_STEPS = 1024 };
+enum { LUT_SIZE = 33, LUT_NODES = LUT_SIZE * LUT_SIZE * LUT_SIZE, LOOK_STEPS = 1024 };
 
 // 0~1의 값이 LUT의 어느 칸에 있는지
 typedef struct {
@@ -25,15 +25,6 @@ struct gr_look {
     color4 lut[LUT_NODES];        // R이 가장 빠르게 변한다
     float light[LOOK_STEPS + 1];  // 화면의 값 → 빛의 양
     float shown[LOOK_STEPS + 1];  // 빛의 양의 제곱근 → 화면의 값
-};
-
-// 촬영 화면의 색
-struct gr_view {
-    float light[256];
-    uint8_t shown[VIEW_STEPS + 1]; // 빛의 양 → 화면의 값
-    int32_t has_look;
-    color4 look[LUT_NODES]; // LUT와 인화지를 합쳐 둔 표. 프레임마다 따로 계산하면 느리다
-    node nodes[256];        // 화면의 값 0~255가 표의 어느 칸에 있는지
 };
 
 // 사진의 색과 HDF
