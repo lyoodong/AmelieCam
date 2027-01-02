@@ -21,7 +21,7 @@ void lb_shrink(const uint8_t *src, int32_t src_width, int32_t src_height,
 
 // src, dst: 같은 크기의 선형 sRGB RGBA 16비트 실수. 줄 사이 여백 없음.
 // depth: 같은 구도의 거리. 거리의 역수에 비례하고(가까울수록 크고 무한히 멀면 0) 단위는 상관없다.
-// strength: 흐림의 세기. 1이면 35mm f/1.0 렌즈, 0.93이면 40mm f/1.4, 0.46이면 28mm f/1.4다(모두 풀프레임).
+// strength: 흐림의 세기. 1이면 35mm f/1.0 렌즈, 0.31이면 GR IIIx(40mm f/2.8), 0.15면 GR III(28mm f/2.8)와 같다.
 // src, dst, depth는 lb_destroy까지 살아 있어야 한다.
 lb_job *lb_create(const uint16_t *src, int32_t width, int32_t height,
                   const float *depth, int32_t depth_width, int32_t depth_height, float strength, uint16_t *dst);
