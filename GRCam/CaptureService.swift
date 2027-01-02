@@ -75,6 +75,9 @@ final class CaptureService: NSObject, @unchecked Sendable {
     /// 이번 촬영의 결과를 넘겼으면 true.
     private var isDelivered = false
 
+    /// 아이폰의 자동 노출보다 어둡게 찍는 정도(EV). 센서가 넘친 하늘과 조명은 RAW에도 남지 않아서 찍을 때부터 낮춘다. 현상할 때 다시 밝히지 않는다.
+    /// RAW에 곱하는 0.6배와 합치면 0.37배로, 같은 장면에서 잰 GR의 밝기(아이폰의 0.3~0.4배)가 된다.
+    private static let exposureBias: Float = -0.7
     /// 렌즈가 보는 영역의 폭. 카메라 화면 전체에 대한 비율이다. 기본값(약 0.18)은 넓어서 옆의 다른 물체를 잡는다.
     private static let focusWidth: CGFloat = 0.08
     /// 셔터를 누른 뒤 초점이 잡히기를 기다리는 가장 긴 시간(초). 어두워서 못 잡아도 그 뒤에는 찍는다.
@@ -369,10 +372,13 @@ final class CaptureService: NSObject, @unchecked Sendable {
         applyDefaults(to: device)
     }
 
-    /// 렌즈 얼룩 찾기와 카메라의 환산 화각. 노출은 아이폰의 자동 노출에 맡긴다.
+    /// 밝은 곳을 지키는 노출, 렌즈 얼룩 찾기, 카메라의 환산 화각.
     /// 카메라 줌을 쓰면 RAW를 찍을 때 앱이 종료되므로, 화각은 받은 이미지를 잘라서 맞춘다.
     private func applyDefaults(to device: AVCaptureDevice) {
         if (try? device.lockForConfiguration()) != nil {
+            // 아이폰의 자동 노출을 따르되 늘 이만큼 어둡게 찍는다. 범위를 벗어난 값을 넣으면 앱이 종료된다.
+            let bias = min(max(Self.exposureBias, device.minExposureTargetBias), device.maxExposureTargetBias)
+            device.setExposureTargetBias(bias, completionHandler: nil)
             // 켜는 데 오래 걸려서 카메라를 시작하기 전에 켠다. 1분마다 한 번 확인한다.
             if #available(iOS 26.0, *), device.activeFormat.isCameraLensSmudgeDetectionSupported {
                 device.setCameraLensSmudgeDetectionEnabled(true, detectionInterval: CMTime(value: 60, timescale: 1))
